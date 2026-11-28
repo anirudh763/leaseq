@@ -18,6 +18,8 @@ docker compose up --build
 
 Open [the operator dashboard](http://127.0.0.1:8000/dashboard/) and enter the API token from your shell. You can submit a word-count job and watch a real worker pick it up. The [walkthrough](handbook/DEMO_WALKTHROUGH.md) shows how to recover work in the disposable local PostgreSQL sandbox using `python3 scripts/sandbox_up.py`.
 
+For an existing Compose stack, run `scripts/up.sh` in a shell without the fresh exports above. It reuses the credentials in your existing `.env`.
+
 ## What it does
 
 - Accepts scheduled jobs through an authenticated API and uses idempotency keys to handle repeat submissions.

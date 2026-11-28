@@ -4,7 +4,7 @@ LeaseQ is a PostgreSQL job queue with a FastAPI interface for enqueueing, schedu
 
 [Public demo and quick start](../README.md) · [CI](https://github.com/anirudh763/leaseq/actions) · [90-second demo](DEMO_WALKTHROUGH.md)
 
-The Pages version simulates queue behavior in the browser. Real recovery uses PostgreSQL and worker processes in the local sandbox.
+The public browser demo simulates queue behavior. Real recovery uses PostgreSQL and worker processes in the local sandbox.
 
 Developer quickstart for a fresh authenticated Compose project:
 
