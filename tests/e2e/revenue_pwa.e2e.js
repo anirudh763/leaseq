@@ -92,6 +92,15 @@ const close = (server) => new Promise((resolve) => server.close(resolve));
         for(const action of ['enqueue','claim-a','heartbeat','crash','advance','claim-b','stale','complete']) await page.locator(`[data-sim-action="${action}"]`).click();
         await page.getByText(/attempt 2 of 3; virtual clock 5000 ms/).waitFor();
         await page.locator('#simulator-state').getByText('3 words, 2 lines',{exact:true}).waitFor();
+        const historySummary = page.getByText('Session event history', { exact: true });
+        await historySummary.focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Tab');
+        assert.equal(await page.locator('#simulator-events').evaluate(list => list === document.activeElement),
+          true, 'keyboard focus enters the expanded session event history');
+        const historyViolations = await page.evaluate(async () =>
+          (await axe.run({ runOnly: ['scrollable-region-focusable'] })).violations);
+        assert.deepEqual(historyViolations, [], 'scrollable event history is reachable by keyboard');
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
         assert.equal(overflow,false,`horizontal overflow ${width}/${theme}`);
         await page.goto(base+'#/app/connection',{waitUntil:'networkidle'});
