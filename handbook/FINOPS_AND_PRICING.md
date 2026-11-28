@@ -19,7 +19,7 @@ Do not use a flat “$0.40 per million jobs” as a cost-of-goods estimate. Queu
 
 For a workload estimate, record jobs/month, average and tail execution duration, bytes written per job/event, retry rate, retention period, peak concurrent workers, and expected availability. Then measure a representative run and include headroom. No deployed workload or cloud cost measurement is available yet.
 
-The local kind/due claim benchmark in the README exercised up to 1M small
+The [local kind/due claim benchmark](REFERENCE.md#benchmark) exercised up to 1M small
 rows on one host. It found a useful read-plan change for the tested kind and
 due-time distributions, with roughly 7.1 MB of additional index storage per
 million rows. Sustained write amplification, managed database pricing, multi-

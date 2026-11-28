@@ -16,8 +16,8 @@ The API rate buckets use the connection address and ignore forwarded headers; be
 
 `render.yaml` is an unverified provider template that selects paid web, worker
 and database resources. It is not part of a free launch path, has not been
-deployed, and must not be applied as part of local verification. No hosted
-service or public URL is available from this repository. A future operator may
+deployed, and must not be applied as part of local verification. The public
+browser simulation is linked from the [quick start](../README.md). A future operator may
 evaluate a provider configuration separately; its resource and account costs
 are not authorized or included here. For a stable public entry, first configure
 an owner-controlled hostname and named tunnel as described in the section
@@ -59,7 +59,7 @@ older API process. Never use `docker compose down -v` as a migration step.
 The API applies its schema during startup as the `leaseq_app` database owner,
 before serving requests. That migration path and lock-timeout protection are
 unchanged.
-Follow the [backup and restore guide](backup-restore.md) before upgrades; a code rollback cannot undo schema/data
+Follow the [backup and restore guide](../handbook/backup-restore.md) before upgrades; a code rollback cannot undo schema/data
 changes. The API will not start without a valid token or an available database.
 
 ### Recommended Compose configuration for a fresh production volume

@@ -58,4 +58,4 @@ The separate authenticated operator stack used `docker-compose.yml` with an owne
 
 The disposable sandbox discards its run database when stopped. Restart durability was checked on the operator stack’s named volume. Accessibility results cover automated browser checks. A human screen-reader pass remains open.
 
-See [the benchmark](../bench/README.md) for the exact workload, local results, and claim query plans.
+See [the benchmark](../../docs/bench/README.md) for the exact workload, local results, and claim query plans.

@@ -1,4 +1,3 @@
 # CLAUDE.md
 
-Read [AGENTS.md](AGENTS.md): it routes to this repo's design standard (DESIGN.md), test gates
-and skill references. It does not change tools, permissions or settings.
+Read [AGENTS.md](AGENTS.md) for the repository's test gates and skill references. See the [design standard](handbook/DESIGN.md) for interface guidance.

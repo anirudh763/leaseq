@@ -22,6 +22,6 @@ If the kill button is temporarily unavailable, wait for a leased job or use **Ad
 - Start from the customer problem. A restart should preserve queued work and let operators distinguish a retry from a committed result.
 - Explain the scope of the guarantee. Claim ordering, one conditional state change, and a same-database effect are visible in PostgreSQL. Delivery is at least once.
 - Tell the failure story using the evidence. Show the two claim events, the rejected stale write, and the one recorded effect. Discuss when a transactional outbox or downstream idempotency key is needed.
-- Discuss scaling using measurements. The [local Docker benchmark](docs/bench/README.md) compares worker counts and query plans. For an AWS design discussion, name the database metrics and failure drills needed before choosing an instance size or introducing a managed queue.
+- Discuss scaling using measurements. The [local Docker benchmark](../docs/bench/README.md) compares worker counts and query plans. For an AWS design discussion, name the database metrics and failure drills needed before choosing an instance size or introducing a managed queue.
 
-The [public GitHub Pages demo](https://anirudh763.github.io/leaseq/) uses virtual workers and time. The local sandbox runs the real processes. Its database is intentionally discarded when the run stops. The separate operator Compose stack uses a named PostgreSQL volume for restart durability.
+The [public Vercel demo](https://leaseq.vercel.app/) uses virtual workers and time. The local sandbox runs real worker processes. Its database is discarded when the run stops. The separate operator Compose stack uses a named PostgreSQL volume for restart durability.

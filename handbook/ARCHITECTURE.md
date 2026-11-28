@@ -20,8 +20,8 @@ from scans and sorts to bitmap index plans; at 1M, measured claim p50/p95 fell
 from 180–226/242–667 ms to 2.6–3.3/4.0–8.4 ms for those cases. It used about
 7.1 MB per million rows in that dataset. This is a workload-specific local
 measurement; write amplification, cold-cache behavior, other distributions,
-multi-host contention and cloud capacity were not established. See the README
-benchmark section for workload definitions and limits.
+multi-host contention and cloud capacity were not established. See the
+[benchmark reference](REFERENCE.md#benchmark) for workload definitions and limits.
 
 A random lease token is checked during completion, failure, and heartbeat. Reclaiming replaces the token and rejects stale queue writes. `attempts` is the monotonic claim count and remains monotonic on requeue; it is not a numeric fencing token enforced by an arbitrary external side-effect service. Delivery is at least once. A handler may run more than once after a crash or lease expiry.
 
@@ -83,7 +83,7 @@ The diagram is a deployment concept only. SQS visibility timeout/redelivery does
 
 ## Time and durability
 
-Use database time for lease expiry; worker wall clocks are not the lease authority. A single local PostgreSQL data directory on one disk has no synchronous Multi-AZ replica. A backup/restore procedure exists in `docs/backup-restore.md`, but its prior successful verification is historical evidence, not a current restore guarantee. Proposed service recovery targets must be confirmed by repeated restore and failover drills.
+Use database time for lease expiry. A single local PostgreSQL data directory on one disk has no synchronous Multi-AZ replica. The [backup and restore guide](backup-restore.md) records a past successful restore. Verify proposed recovery targets through repeated restore and failover drills.
 
 For a future persistent single-region deployment, initial planning targets are RPO at most 24 hours with daily backups and RTO at most 60 minutes after restore begins. Neither target has been validated for a deployed service. The disposable lab intentionally retains no run after reset; its data has no recovery guarantee.
 
