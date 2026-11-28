@@ -18,7 +18,7 @@ This runbook covers the authenticated reference queue and its separate disposabl
 
 ## Database recovery
 
-1. Follow [`docs/backup-restore.md`](docs/backup-restore.md) for the repository's local archive and restore procedure. A prior successful restore verification is historical; repeat it against the current revision and record backup age, restore time and row/event/effect checks before relying on it.
+1. Follow the [backup and restore guide](backup-restore.md) for the local procedure. Repeat the restore against the current revision and record backup age, restore time and row, event and effect checks.
 2. Stop API and workers before restoring into a target database. Confirm the target name and backup contents. Keep the original backup immutable.
 3. Compare job, effect and event counts, sequence state, triggers and representative records after restore. Never fix recovery by deleting append-only history.
 4. Set RPO/RTO only from a documented backup cadence and measured drills. This single-local-disk setup has no synchronous Multi-AZ replica.

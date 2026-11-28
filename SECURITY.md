@@ -26,8 +26,7 @@ me" with no details, and I will reply with a private way to send them.
 
 Include the commit or version (`GET /healthz` shows it), the request or
 steps that show the problem, and what you expected to happen. Fixes get a
-test that fails without them, as the existing security fixes do (see the
-Security section of the README).
+test that fails without them. See the [security reference](handbook/REFERENCE.md#security) for existing protections.
 
 ## In scope
 
@@ -55,7 +54,7 @@ isolation or a spending cap. They do not apply to static dashboard files.
 ## Out of scope
 
 - Anything that needs the API token already: the token is one shared secret
-  with full rights (see Limitations in the README).
+  with full rights (see [limitations](handbook/REFERENCE.md#limitations)).
 - Plain HTTP between client and API. leaseq does not serve TLS; put a reverse
   proxy in front of it if it is reached over a network.
 - `LEASEQ_PUBLIC_READ=1` exposing job payloads: that is what it is documented to do.
