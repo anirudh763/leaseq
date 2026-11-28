@@ -762,7 +762,7 @@ function simulatorControls() {
   text.value = model.text || DEFAULT_SIM_TEXT;
   const status = el("p",{id:"simulator-status",role:"status","aria-live":"polite"});
   const state = el("dl",{class:"simulator-state",id:"simulator-state"});
-  const events = el("ol",{id:"simulator-events",class:"simulator-events"});
+  const events = el("ol",{id:"simulator-events",class:"simulator-events","aria-labelledby":"simulator-events-label"});
   const error = el("p",{id:"simulator-error",class:"field-error",role:"alert"});
   const batchSize=el("input",{id:"simulator-batch-size",type:"number",min:"1",max:String(LeaseQSimulator.maxBatch),step:"1",value:"3"});
   const actions = [
@@ -784,7 +784,7 @@ function simulatorControls() {
       el("div",{class:"form-actions"},el("button",{type:"button",class:"btn primary",id:"simulator-run-recovery",text:"Run complete recovery sequence"}),el("button",{type:"button",class:"btn",id:"simulator-pause",text:model.paused?"Resume simulation":"Pause simulation"}),el("button",{type:"button",class:"btn",id:"simulator-reset",text:"Reset simulation"})),
       el("label",{for:"simulator-batch-size",text:`Batch size (1 to ${LeaseQSimulator.maxBatch})`}),batchSize,
       el("div",{class:"simulator-actions",role:"group","aria-label":"Individual simulator steps"},...actionButtons),error,status,state,
-      el("details",{class:"simulator-event-detail"},el("summary",{},"Session event history"),events),
+      el("details",{class:"simulator-event-detail"},el("summary",{id:"simulator-events-label"},"Session event history"),events),
       el("details",{class:"simulator-report"},el("summary",{},"Incident report · Browser Simulator"),el("p",{class:"hint",text:"This report contains computed local task output and page-session events; it is not evidence of PostgreSQL durability or production crash safety."}),el("div",{class:"form-actions"},el("button",{type:"button",class:"btn",id:"simulator-download-report",text:"Download Markdown report"}),el("button",{type:"button",class:"btn",id:"simulator-print-report",text:"Print report or save as PDF"})),reportStatus,reportPrint),
       el("section",{class:"simulator-alert-preview","aria-labelledby":"sim-alert-title"},el("h3",{id:"sim-alert-title",text:"Alert delivery preview"}),el("p",{text:"No webhook or Slack destination is configured. Static Browser Simulator mode cannot deliver alerts; secrets and destination validation belong on a separately operated server."}))))
   const sync=()=>{
@@ -792,6 +792,7 @@ function simulatorControls() {
     const totals=LeaseQSimulator.counts(model);
     state.replaceChildren(el("dt",{text:"Queue state"}),el("dd",{text:job?`Job ${job.id}: ${job.state}`:"empty"}),el("dt",{text:"Queued / leased / done / dead"}),el("dd",{text:`${totals.queued} / ${totals.leased} / ${totals.done} / ${totals.dead}`}),el("dt",{text:"Attempts"}),el("dd",{text:job?`${job.attempts} of ${job.maxAttempts}`:"0"}),el("dt",{text:"Current worker"}),el("dd",{text:job?.worker||"none"}),el("dt",{text:"Lease token"}),el("dd",{class:"mono",text:job?.token||"none"}),el("dt",{text:"Lease expires at"}),el("dd",{text:job?.leaseExpiresAt===null||job?.leaseExpiresAt===undefined?"none":`${job.leaseExpiresAt} virtual ms`}),el("dt",{text:"Result"}),el("dd",{text:job?.result?`${job.result.words} words, ${job.result.lines} lines`:"not completed"}),el("dt",{text:"Session events"}),el("dd",{text:`${model.events.length} retained; ${model.eventsDropped>=Number.MAX_SAFE_INTEGER?`at least ${Number.MAX_SAFE_INTEGER}`:model.eventsDropped} earlier entries omitted`}));
     events.replaceChildren(...model.events.map((entry)=>el("li",{text:entry})));
+    events.tabIndex = model.events.length ? 0 : -1;
     batchSize.max=String(Math.min(LeaseQSimulator.maxBatch,LeaseQSimulator.maxJobs-totals.total));batchSize.disabled=totals.total>=LeaseQSimulator.maxJobs;
     reportText.textContent=simulatorIncidentMarkdown(model);
     section.querySelector("#simulator-download-report").disabled=!model.jobs.length;section.querySelector("#simulator-print-report").disabled=!model.jobs.length;

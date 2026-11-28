@@ -1,4 +1,6 @@
+import json
 from contextlib import contextmanager
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -7,6 +9,25 @@ from fastapi.testclient import TestClient
 
 import harness
 from leaseq.api import app
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("X-Content-Type-Options", "nosniff"),
+        ("Referrer-Policy", "strict-origin-when-cross-origin"),
+        ("Content-Security-Policy", "frame-ancestors 'none'"),
+    ],
+)
+def test_vercel_static_response_protection(key, value):
+    config = json.loads((Path(__file__).resolve().parents[1] / "vercel.json").read_text())
+    headers = {
+        header["key"]: header["value"]
+        for rule in config["headers"]
+        if rule["source"] == "/(.*)"
+        for header in rule["headers"]
+    }
+    assert headers.get(key) == value
 
 
 @pytest.fixture

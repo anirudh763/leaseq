@@ -7,7 +7,7 @@
 const POLICY_VERSION = 'p6';
 // Bump with policy/client changes. Unlike CACHE_NAME, this compact tab signal
 // intentionally avoids a circular dependency on the assets it identifies.
-const CLIENT_RELEASE = 'r15';
+const CLIENT_RELEASE = 'r16';
 // Asset-base identity isolates same-origin mounted copies. The new stem also
 // keeps older workers' global-prefix cleanup away from these scoped caches.
 const assetBase = new URL('./', self.location.href);
@@ -41,9 +41,9 @@ const SHA256 = Object.freeze({
   './assets/trust.css': '8f6befaaf972d1caea2452351a2593d3c877475b9a8828ea0a57223d8ace6425',
   './assets/theme.js': '7fa908f0b4424acecda8c602ff1afbf09eba1ba410d2a2c78c1a0f74043bcb69',
   './assets/profiles.js': '979b7af49e179d9cf513cf1aeefb0d66cf271d7705f949b54e6b87b6af9c1dff',
-  './assets/platform.js': 'eada16922390ce40c6053565df375d5710bdb120c2785525ddc04fa5351e376d',
+  './assets/platform.js': '658799d62ec05e3be6579501cc2baa870dd591a48bd4a4ca0be8ab214caaff17',
   './assets/trust.js': 'bd099c20a38bdf4d6657118dd52d1184199d67f1c1aee7d2b228b7e82513b488',
-  './assets/app.js': '13cfdfade625b61fd552610106db58ec2cd1fc8d3742895bcc3a99cb4f9c58f3',
+  './assets/app.js': '81ccb1cab85a27c9df95aa75af00a1f4334cba408e359178646568bab838be8d',
   './assets/simulator.js': 'd9438142d7992a6e2b90f16a13a4dcc0d6b375987f118dd532586a881fe7f3e2',
   './assets/interest.js': '6419e62966b9d7960a335249172a2a39da6d8efd7ca622c43622810d1fb7db8b',
   './assets/sync.js': '9e3aa3a04443ca4768f51283c48aa2f08d97aa0d7ea120e90c78b125a84d2308',

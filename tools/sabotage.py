@@ -29,6 +29,12 @@ SEC, API, QUEUE, JS = ("leaseq/security.py", "leaseq/api.py", "leaseq/queue.py",
 
 # (name, [(file, old, new), ...], tests). `old` must occur exactly once.
 SABOTAGE = [
+    ("Vercel MIME protection removed", [("vercel.json", '"nosniff"', '""')],
+     ["tests/test_hosting.py::test_vercel_static_response_protection"]),
+    ("Vercel referrer protection removed", [("vercel.json", '"strict-origin-when-cross-origin"', '""')],
+     ["tests/test_hosting.py::test_vercel_static_response_protection"]),
+    ("Vercel framing protection removed", [("vercel.json", '"frame-ancestors \'none\'"', '""')],
+     ["tests/test_hosting.py::test_vercel_static_response_protection"]),
     ("auth middleware removed", [(API, "app.add_middleware(security.Auth)\n", "")], FAST),
     ("blank token accepted", [(SEC, "    if not token:\n        raise", "    if False:\n        raise")], FAST),
     ("short token accepted", [(SEC, "len(token) < MIN_TOKEN_LENGTH", "False")], FAST),

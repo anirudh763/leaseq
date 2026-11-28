@@ -1,0 +1,5 @@
+.vercel/
+.vibe-wise/
+.env
+.env.*
+node_modules/

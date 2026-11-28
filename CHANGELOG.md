@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keyboard users can now focus and scroll the Browser Simulator's session event history.
+
 - Dashboard rebuilt as a light-first operations console (no API, queue or
   schema change). Hash routes with one screen per task: Jobs (state lanes with
   the server's counts that filter the table), Job details (why it is waiting,
