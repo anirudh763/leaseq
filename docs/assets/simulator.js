@@ -1,5 +1,5 @@
 'use strict';
-/* Bounded in-memory model of LeaseQ's claim/lease/fencing rules. It never calls the API. */
+/* Bounded in-memory model of LeaseQ's claim and lease-token rules. It never calls the API. */
 (() => {
   const MAX_TEXT = 10000;
   const MAX_JOBS = 100;
@@ -33,7 +33,7 @@
     if(!Number.isInteger(count)||count<1||count>MAX_BATCH)throw new Error(`Choose a batch size from 1 to ${MAX_BATCH}.`);
     if(model.jobs.length+count>MAX_JOBS)throw new Error(`The local session can retain at most ${MAX_JOBS} jobs. Reset before adding this batch.`);
     model.text=text;const ids=[];for(let i=0;i<count;i++)ids.push(createJob(model,text).id);
-    return push(model,`Batch of ${count} identical word-count jobs enqueued: ${ids.join(', ')}. Each claim receives its own fencing token.`);
+    return push(model,`Batch of ${count} identical word-count jobs enqueued: ${ids.join(', ')}. Each claim receives its own lease token.`);
   }
   function claim(model, workerId) {
     guard(model);
@@ -45,8 +45,8 @@
     model.job=job;
     if (job.attempts >= job.maxAttempts) { job.state = 'dead'; job.worker = null; job.token = null; job.leaseExpiresAt = null; return push(model, `Job ${job.id} is dead after its final expired attempt.`); }
     const expiredWorker = job.state === 'leased' ? job.worker : null;
-    job.attempts += 1; model.fence += 1; job.token = `fence-${model.fence}`; job.worker = workerId; job.state = 'leased'; job.leaseExpiresAt = model.now + LEASE_MS;
-    return push(model, expiredWorker ? `${workerId} takes over expired work from ${expiredWorker} on attempt ${job.attempts}; fencing token changed to ${job.token}.` : `${workerId} claims attempt ${job.attempts}; lease lasts ${LEASE_MS / 1000} virtual seconds; fencing token ${job.token}.`);
+    job.attempts += 1; model.fence += 1; job.token = `lease-${model.fence}`; job.worker = workerId; job.state = 'leased'; job.leaseExpiresAt = model.now + LEASE_MS;
+    return push(model, expiredWorker ? `${workerId} takes over expired work from ${expiredWorker} on attempt ${job.attempts}; lease token changed to ${job.token}.` : `${workerId} claims attempt ${job.attempts}; lease lasts ${LEASE_MS / 1000} virtual seconds; lease token ${job.token}.`);
   }
   function heartbeat(model, workerId) {
     guard(model); const job = model.job;

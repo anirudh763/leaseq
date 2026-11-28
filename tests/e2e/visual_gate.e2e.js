@@ -14,7 +14,7 @@ const TOKEN = process.env.API_TOKEN;
 const AXE = process.env.AXE_PATH;
 const EXP = JSON.parse(process.env.EXPECTED);
 const DASH = `${BASE}/dashboard/`;
-const CSP = "default-src 'none'; script-src 'self' 'sha256-9PQI/5CckZC1YQ+tNlURtpHwVLgEKrQYDjOS6PjobY4='; style-src 'self'; font-src 'self'; " +
+const CSP = "default-src 'none'; script-src 'self' 'sha256-TylxQ3NofijM/bkWwvZ/bL4FFfJZgBv577FoVddVMnk='; style-src 'self'; font-src 'self'; " +
   "img-src 'self'; manifest-src 'self'; connect-src 'self' https: http://localhost http://127.0.0.1; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const EXPECTED_401 = /^Failed to load resource: the server responded with a status of 401 \(Unauthorized\)$/;

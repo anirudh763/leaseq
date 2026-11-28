@@ -10,7 +10,7 @@ from psycopg.conninfo import conninfo_to_dict
 import pytest
 from fastapi.testclient import TestClient
 
-from leaseq.sandbox_runtime import SandboxManager
+from leaseq.sandbox_runtime import SandboxManager, normalize_admin_conninfo
 from leaseq.sandbox import create_app
 
 
@@ -21,16 +21,15 @@ class SecretDSN(str):
 
 @pytest.fixture
 def admin_url():
-    url = os.environ.get("LEASEQ_SANDBOX_ADMIN_URL") or os.environ.get(
-        "LEASEQ_DATABASE_URL"
-    )
+    url = os.environ.get("LEASEQ_SANDBOX_ADMIN_URL")
     if not url:
-        pytest.skip("real sandbox PostgreSQL URL not configured")
+        pytest.skip("set LEASEQ_SANDBOX_ADMIN_URL to a disposable leaseq_sandbox_admin database")
     if urlsplit(url).path.lstrip("/").split("?", 1)[0] != "leaseq_sandbox_admin":
         pytest.fail("sandbox tests require the isolated leaseq_sandbox_admin database")
-    with psycopg.connect(url, autocommit=True) as conn:
+    safe_url = normalize_admin_conninfo(url)
+    with psycopg.connect(safe_url, autocommit=True) as conn:
         assert conn.execute("SELECT 1").fetchone()
-    return SecretDSN(url)
+    return SecretDSN(safe_url)
 
 
 def test_real_four_worker_batch_sigkill_idempotency_and_owned_cleanup(admin_url):

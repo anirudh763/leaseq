@@ -6,7 +6,7 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:3002';
 const out = process.env.ARTIFACT_DIR || '/tmp/leaseq-local-demo-evidence';
 fs.mkdirSync(out, {recursive:true});
 (async () => {
- const browser = await chromium.launch({executablePath:process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
+ const browser = await chromium.launch(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {});
  const errors = [], intentionalErrors = [], checks = [];
  let injectingDemoOutage = false;
  try {

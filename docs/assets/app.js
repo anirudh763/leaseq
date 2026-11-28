@@ -790,7 +790,7 @@ function simulatorControls() {
   const sync=()=>{
     const job=model.job; status.textContent=job?`Local simulation state: ${job.state}; attempt ${job.attempts} of ${job.maxAttempts}; virtual clock ${model.now} ms.`:"No simulated job has been enqueued.";
     const totals=LeaseQSimulator.counts(model);
-    state.replaceChildren(el("dt",{text:"Queue state"}),el("dd",{text:job?`Job ${job.id}: ${job.state}`:"empty"}),el("dt",{text:"Queued / leased / done / dead"}),el("dd",{text:`${totals.queued} / ${totals.leased} / ${totals.done} / ${totals.dead}`}),el("dt",{text:"Attempts"}),el("dd",{text:job?`${job.attempts} of ${job.maxAttempts}`:"0"}),el("dt",{text:"Current worker"}),el("dd",{text:job?.worker||"none"}),el("dt",{text:"Fencing token"}),el("dd",{class:"mono",text:job?.token||"none"}),el("dt",{text:"Lease expires at"}),el("dd",{text:job?.leaseExpiresAt===null||job?.leaseExpiresAt===undefined?"none":`${job.leaseExpiresAt} virtual ms`}),el("dt",{text:"Result"}),el("dd",{text:job?.result?`${job.result.words} words, ${job.result.lines} lines`:"not completed"}),el("dt",{text:"Session events"}),el("dd",{text:`${model.events.length} retained; ${model.eventsDropped>=Number.MAX_SAFE_INTEGER?`at least ${Number.MAX_SAFE_INTEGER}`:model.eventsDropped} earlier entries omitted`}));
+    state.replaceChildren(el("dt",{text:"Queue state"}),el("dd",{text:job?`Job ${job.id}: ${job.state}`:"empty"}),el("dt",{text:"Queued / leased / done / dead"}),el("dd",{text:`${totals.queued} / ${totals.leased} / ${totals.done} / ${totals.dead}`}),el("dt",{text:"Attempts"}),el("dd",{text:job?`${job.attempts} of ${job.maxAttempts}`:"0"}),el("dt",{text:"Current worker"}),el("dd",{text:job?.worker||"none"}),el("dt",{text:"Lease token"}),el("dd",{class:"mono",text:job?.token||"none"}),el("dt",{text:"Lease expires at"}),el("dd",{text:job?.leaseExpiresAt===null||job?.leaseExpiresAt===undefined?"none":`${job.leaseExpiresAt} virtual ms`}),el("dt",{text:"Result"}),el("dd",{text:job?.result?`${job.result.words} words, ${job.result.lines} lines`:"not completed"}),el("dt",{text:"Session events"}),el("dd",{text:`${model.events.length} retained; ${model.eventsDropped>=Number.MAX_SAFE_INTEGER?`at least ${Number.MAX_SAFE_INTEGER}`:model.eventsDropped} earlier entries omitted`}));
     events.replaceChildren(...model.events.map((entry)=>el("li",{text:entry})));
     batchSize.max=String(Math.min(LeaseQSimulator.maxBatch,LeaseQSimulator.maxJobs-totals.total));batchSize.disabled=totals.total>=LeaseQSimulator.maxJobs;
     reportText.textContent=simulatorIncidentMarkdown(model);
@@ -836,7 +836,7 @@ function simulatorIncidentMarkdown(model) {
   const jobs=model.jobs.map((entry)=>`| ${entry.id} | ${entry.state} | ${entry.attempts}/${entry.maxAttempts} | ${entry.token||"none"} | ${entry.result?`${entry.result.words} words / ${entry.result.lines} lines`:"pending"} |`).join("\n");
   const logged=model.events.length?model.events.map((event)=>`- ${clean(event)}`):["- No simulator events yet."];
   const dropped=model.eventsDropped>=Number.MAX_SAFE_INTEGER?`at least ${Number.MAX_SAFE_INTEGER}`:String(model.eventsDropped);
-  return ["# LeaseQ Browser Simulator incident report","",`Generated: ${new Date().toISOString()}`,"Mode: Browser Simulator — no PostgreSQL worker.","","## Workload","",`Jobs retained in this page session: ${model.jobs.length}.`,job?`Selected job: ${job.id} (${job.kind}).`:"Selected job: none.","","| Job | State | Attempts / limit | Current fencing token | Computed result |","| --- | --- | ---: | --- | --- |",jobs||"| — | — | — | — | — |","","## Selected job evidence","",job?`State: ${job.state}; attempts: ${job.attempts} of ${job.maxAttempts}.`:"No job has been enqueued.",job?`Current lease: ${job.leaseExpiresAt===null?"none":`expires at virtual time ${job.leaseExpiresAt} ms`}; current fencing token: ${job.token||"none"}.`:"Current lease: none.",job?.result?`Task result: ${job.result.words} words and ${job.result.lines} lines, computed from this job's sample text in this browser.`:"No completed task result is available for the selected job.","","## Selected input","",fence+"text",clean(job?.payload?.text||""),fence,"","## Session event history","",`Retained event strings: ${model.events.length} of the session history; ${dropped} older events were dropped to bound memory.`,"Logged entries are page-session strings produced by the simulator. They are not tamper-proof or server audit events.",...logged,"","## Derived evidence","",job?.result?"The result values above were computed from the retained input with the simulator's word-count task. The job-state and result table is derived from the current in-memory model at report time.":"No task result has been derived yet.","","## Evidence boundary","","This report describes a bounded in-memory browser model only. It does not establish PostgreSQL durability, FastAPI authorization, real worker termination, production crash recovery, external side-effect guarantees, or service throughput. No API request or live queue mutation is included.",""].join("\n");
+  return ["# LeaseQ Browser Simulator incident report","",`Generated: ${new Date().toISOString()}`,"Mode: Browser Simulator — no PostgreSQL worker.","","## Workload","",`Jobs retained in this page session: ${model.jobs.length}.`,job?`Selected job: ${job.id} (${job.kind}).`:"Selected job: none.","","| Job | State | Attempts / limit | Current lease token | Computed result |","| --- | --- | ---: | --- | --- |",jobs||"| — | — | — | — | — |","","## Selected job evidence","",job?`State: ${job.state}; attempts: ${job.attempts} of ${job.maxAttempts}.`:"No job has been enqueued.",job?`Current lease: ${job.leaseExpiresAt===null?"none":`expires at virtual time ${job.leaseExpiresAt} ms`}; current lease token: ${job.token||"none"}.`:"Current lease: none.",job?.result?`Task result: ${job.result.words} words and ${job.result.lines} lines, computed from this job's sample text in this browser.`:"No completed task result is available for the selected job.","","## Selected input","",fence+"text",clean(job?.payload?.text||""),fence,"","## Session event history","",`Retained event strings: ${model.events.length} of the session history; ${dropped} older events were dropped to bound memory.`,"Logged entries are page-session strings produced by the simulator. They are not tamper-proof or server audit events.",...logged,"","## Derived evidence","",job?.result?"The result values above were computed from the retained input with the simulator's word-count task. The job-state and result table is derived from the current in-memory model at report time.":"No task result has been derived yet.","","## Evidence boundary","","This report describes a bounded in-memory browser model only. It does not establish PostgreSQL durability, FastAPI authorization, real worker termination, production crash recovery, external side-effect guarantees, or service throughput. No API request or live queue mutation is included.",""].join("\n");
 }
 function downloadIncidentReport(markdown) {
   const blob=new Blob([markdown],{type:"text/markdown;charset=utf-8"}),url=URL.createObjectURL(blob),link=document.createElement("a");
@@ -846,7 +846,7 @@ function downloadIncidentReport(markdown) {
 function renderSimulatorOutcome() {
   app.simulation=LeaseQSimulator.persistable(app.simulator);
   const output=$("lease-simulation-output");
-  if(output)output.replaceChildren(el("h3",{text:`Outcome: ${app.simulation.state} on attempt ${app.simulation.attempts}`}),el("p",{text:app.simulation.result?`${app.simulation.result.words} words, ${app.simulation.result.lines} lines. Worker B completed with the current fencing token; Worker A's stale completion was rejected.`:"The simulated job did not complete."}),el("ol",{},...app.simulation.events.map((event)=>el("li",{text:event}))));
+  if(output)output.replaceChildren(el("h3",{text:`Outcome: ${app.simulation.state} on attempt ${app.simulation.attempts}`}),el("p",{text:app.simulation.result?`${app.simulation.result.words} words, ${app.simulation.result.lines} lines. Worker B completed with the current lease token; Worker A's stale completion was rejected.`:"The simulated job did not complete."}),el("ol",{},...app.simulation.events.map((event)=>el("li",{text:event}))));
   const continueLink=$("continue-simulation");if(continueLink)continueLink.hidden=false;
 }
 
@@ -911,7 +911,7 @@ function initLandingControls() {
       if (!simulation || !Array.isArray(simulation.events)) return;
       const summary=simulation.result?`Outcome: ${simulation.state} on attempt ${simulation.attempts}; ${simulation.result.words} words and ${simulation.result.lines} lines.`:`Outcome: ${simulation.state} on attempt ${simulation.attempts}.`;
       output.replaceChildren(el("h3", { text: summary }),
-        el("p", { text: "Worker B took over after Worker A’s virtual lease expired. The stale completion was rejected by the local fencing check." }),
+        el("p", { text: "Worker B took over after Worker A’s virtual lease expired. The stale completion was rejected by the simulated lease-token check." }),
         el("ol", {}, ...simulation.events.map((event) => el("li", { text: event }))));
       continueLink.hidden = false;
     };
@@ -1444,7 +1444,7 @@ const STEP = {
   completed: { title: "Completed", tone: "done", icon: "done" },
   failed: { title: "Failed, will retry", tone: "retrying", icon: "retrying" },
   dead: { title: "Dead", tone: "dead", icon: "dead" },
-  rejected: { title: "Fence rejected a stale call", tone: "retrying", icon: "fence" },
+  rejected: { title: "Stale lease token rejected", tone: "retrying", icon: "fence" },
   requeued: { title: "Requeued by operator", tone: "queued", icon: "retrying" },
   cancelled: { title: "Cancelled by operator", tone: "dead", icon: "dead" },
   expired: { title: "Lease expired", tone: "retrying", icon: "retrying" },
@@ -1478,7 +1478,7 @@ function timeline(job, events) {
       list.append(step("enqueued", e.created_at, "Added to the queue."));
     } else if (e.event === "completed") {
       open = null;
-      list.append(step("completed", e.created_at, "Result stored with the job, in the same transaction as the fence check."));
+      list.append(step("completed", e.created_at, "Result stored with the job, in the same transaction as the lease-token check."));
     } else if (e.event === "failed") {
       open = null;
       list.append(step("failed", e.created_at, `${d.error || "no message"}. Retry in ${d.retry_in_seconds} s.`));
@@ -1935,7 +1935,7 @@ function viewConnection() {
     ["POST", "/jobs", "Submit a job (Idempotency-Key header)", "yes"],
     ["POST", "/jobs/claim", "Worker takes the oldest runnable job under a lease", "yes"],
     ["POST", "/jobs/{id}/heartbeat", "Worker extends its lease", "yes"],
-    ["POST", "/jobs/{id}/complete", "Worker stores the result (fenced by lease token)", "yes"],
+    ["POST", "/jobs/{id}/complete", "Worker stores the result with the current lease token", "yes"],
     ["POST", "/jobs/{id}/fail", "Worker reports an error; retry with backoff or dead", "yes"],
     ["POST", "/jobs/{id}/requeue", "Operator: dead job back to the queue", "yes"],
     ["POST", "/jobs/{id}/cancel", "Operator: mark dead and revoke its lease; does not stop previously claimed work", "yes"],
@@ -1952,7 +1952,7 @@ function viewConnection() {
   const errors = [
     ["401", "Missing or wrong token. This page clears all job data when it sees one."],
     ["404", "No job with that id."],
-    ["409", "The lease token is not the current lease (the fence), or the job is in the wrong state for requeue/cancel."],
+    ["409", "The lease token no longer matches the current lease, or the job is in the wrong state for requeue/cancel."],
     ["413", "Request body larger than LEASEQ_MAX_BODY_BYTES (64 KiB by default)."],
     ["422", "Invalid input: says which field and why, without echoing the value."],
   ];
@@ -2578,7 +2578,7 @@ function renderLocalPostgresDemo() {
       job.state === 'leased' ? el('p', {text:`Lease remaining at database observation: ${seconds} seconds`}) : null,
       job.state === 'leased' ? el('progress', {value:Math.min(6, seconds), max:6, 'aria-label':'Remaining lease time'}) : null,
       el('details', {open:openHistory.has(`demo-job-${job.id}`)}, el('summary', {text:'Ownership and retry history'}),
-        el('p', {text:`Lease epoch (attempt): ${job.attempts}. Opaque fencing tokens remain server-side.`}),
+        el('p', {text:`Attempt: ${job.attempts}. Lease tokens are opaque.`}),
         demo.token_fingerprints && job.id === demo.token_fingerprints.job_id ? el('dl', {class:'fields'}, el('dt', {text:'Previous token SHA-256'}), el('dd', {text:demo.token_fingerprints.previous}), el('dt', {text:'Replacement token SHA-256'}), el('dd', {text:demo.token_fingerprints.current})) : null,
         el('ol', {}, ...job.events.map(event => el('li', {text:`${event.event}: ${event.worker_id || 'queue'}${event.detail?.error ? ' — ' + event.detail.error : ''}`})))));
   }), !jobs.length ? el('p', {text:'No failed sample jobs. Replayed jobs are queued on the overview.'}) : null].filter(Boolean));

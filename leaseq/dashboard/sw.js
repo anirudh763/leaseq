@@ -30,10 +30,10 @@ const REQUIRED = [
 ];
 // Generated from the packaged files during release preparation.
 const SHA256 = Object.freeze({
-  './': '5c4a2f50251aacd756371d1c409accb79dd0dc4e6ed9bcbe4127daa765390746',
+  './': 'b3e261938e983f02475a6c1e1c7ec73b216e49270dafbb3c0709b247f971258d',
   './manifest.webmanifest': '444c789765372a1a444cfb5e728f3609d3a6f42c66441da06fa3273b597af43e',
   './pages/privacy.html': 'fcf24b03133cc9c98da6865c6ea94fa8397f29c8b347e328a1f6ed247f9b4e68',
-  './pages/terms.html': 'd71e9bff0e8c2b5163f4b8a8a87500b06818894688e8634dbf74c7e1c51ca266',
+  './pages/terms.html': 'cdbc6afd001879f06a3da7dfcef3833eae0e697abbb7d5eb5cedbf8980dff87b',
   './pages/security-offline.html': '78b22dfd6180c08cd51b3ef1933af8c0a48e20ba60c43b648ccb5709a35d8dbb',
   './pages/cloud-sync.html': 'fbb11cd212911f36b7ef5fb71e8a1cf86897d00047d5d24bf91f4e2808a4d36e',
   './assets/ui.css': 'ee952cd91bc2ccdedccb46d5354064bef4971f9bfc143d339233f66c6c53b826',
@@ -43,8 +43,8 @@ const SHA256 = Object.freeze({
   './assets/profiles.js': '979b7af49e179d9cf513cf1aeefb0d66cf271d7705f949b54e6b87b6af9c1dff',
   './assets/platform.js': 'eada16922390ce40c6053565df375d5710bdb120c2785525ddc04fa5351e376d',
   './assets/trust.js': 'bd099c20a38bdf4d6657118dd52d1184199d67f1c1aee7d2b228b7e82513b488',
-  './assets/app.js': '85bdb8664cf6984a3bbb1c246e37d661ec753f2125f1b1b99453852f31716840',
-  './assets/simulator.js': '1e49fbdeac6bec639ff8006c491e51348aa447969938755431c551aeea7576b3',
+  './assets/app.js': '13cfdfade625b61fd552610106db58ec2cd1fc8d3742895bcc3a99cb4f9c58f3',
+  './assets/simulator.js': 'd9438142d7992a6e2b90f16a13a4dcc0d6b375987f118dd532586a881fe7f3e2',
   './assets/interest.js': '6419e62966b9d7960a335249172a2a39da6d8efd7ca622c43622810d1fb7db8b',
   './assets/sync.js': '9e3aa3a04443ca4768f51283c48aa2f08d97aa0d7ea120e90c78b125a84d2308',
   './assets/favicon.svg': 'e72bba498f46fd3cab26e1e431a6b46bc09d2601bd7a3ec110534f66f81e27af',

@@ -1,0 +1,113 @@
+{
+  "postgresql": "PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "settings": {
+    "synchronous_commit": "on",
+    "shared_buffers": "128MB",
+    "work_mem": "4MB",
+    "effective_cache_size": "4GB"
+  },
+  "measurements": [
+    {
+      "workers": 1,
+      "jobs": 2000,
+      "seconds": 23.8077,
+      "claims_per_second": 84.01,
+      "enqueue_to_claim_ms": {
+        "p50": 26835.985,
+        "p95": 35986.717,
+        "p99": 36763.603
+      },
+      "claims_by_worker": [
+        2000
+      ]
+    },
+    {
+      "workers": 4,
+      "jobs": 2000,
+      "seconds": 7.9491,
+      "claims_per_second": 251.6,
+      "enqueue_to_claim_ms": {
+        "p50": 10649.722,
+        "p95": 12416.139,
+        "p99": 12551.876
+      },
+      "claims_by_worker": [
+        501,
+        500,
+        501,
+        498
+      ]
+    },
+    {
+      "workers": 8,
+      "jobs": 2000,
+      "seconds": 8.0244,
+      "claims_per_second": 249.24,
+      "enqueue_to_claim_ms": {
+        "p50": 46389.59,
+        "p95": 47434.393,
+        "p99": 47501.222
+      },
+      "claims_by_worker": [
+        246,
+        251,
+        251,
+        250,
+        255,
+        249,
+        249,
+        249
+      ]
+    }
+  ],
+  "plans": {
+    "ready": {
+      "ready_rows": 2000,
+      "future_rows": 0,
+      "plan": [
+        "Limit  (cost=0.28..0.37 rows=1 width=65) (actual time=0.018..0.018 rows=1 loops=1)",
+        "  Buffers: shared hit=4",
+        "  ->  LockRows  (cost=0.28..191.53 rows=2000 width=65) (actual time=0.017..0.017 rows=1 loops=1)",
+        "        Buffers: shared hit=4",
+        "        ->  Index Scan using jobs_priority_runnable on jobs  (cost=0.28..171.53 rows=2000 width=65) (actual time=0.010..0.010 rows=1 loops=1)",
+        "              Filter: ((kind = ANY ('{noop}'::text[])) AND (((state = 'queued'::text) AND (run_after <= now())) OR ((state = 'leased'::text) AND (lease_expires_at <= now()))))",
+        "              Buffers: shared hit=3",
+        "Planning:",
+        "  Buffers: shared hit=81 read=1",
+        "Planning Time: 0.543 ms",
+        "Execution Time: 0.034 ms"
+      ]
+    },
+    "future_backlog": {
+      "ready_rows": 1,
+      "future_rows": 100000,
+      "plan": [
+        "Limit  (cost=16.30..16.31 rows=1 width=65) (actual time=0.041..0.042 rows=1 loops=1)",
+        "  Buffers: shared hit=5",
+        "  ->  LockRows  (cost=16.30..16.32 rows=2 width=65) (actual time=0.040..0.041 rows=1 loops=1)",
+        "        Buffers: shared hit=5",
+        "        ->  Sort  (cost=16.30..16.30 rows=2 width=65) (actual time=0.034..0.035 rows=1 loops=1)",
+        "              Sort Key: priority DESC, id",
+        "              Sort Method: quicksort  Memory: 25kB",
+        "              Buffers: shared hit=4",
+        "              ->  Bitmap Heap Scan on jobs  (cost=8.45..16.29 rows=2 width=65) (actual time=0.020..0.021 rows=1 loops=1)",
+        "                    Recheck Cond: (((kind = ANY ('{noop}'::text[])) AND (run_after <= now()) AND (state = 'queued'::text)) OR ((lease_expires_at <= now()) AND (state = 'leased'::text)))",
+        "                    Filter: ((kind = ANY ('{noop}'::text[])) AND (((state = 'queued'::text) AND (run_after <= now())) OR ((state = 'leased'::text) AND (lease_expires_at <= now()))))",
+        "                    Heap Blocks: exact=1",
+        "                    Buffers: shared hit=4",
+        "                    ->  BitmapOr  (cost=8.45..8.45 rows=2 width=0) (actual time=0.014..0.014 rows=0 loops=1)",
+        "                          Buffers: shared hit=3",
+        "                          ->  Bitmap Index Scan on jobs_kind_queued_due  (cost=0.00..4.32 rows=2 width=0) (actual time=0.012..0.012 rows=1 loops=1)",
+        "                                Index Cond: ((kind = ANY ('{noop}'::text[])) AND (run_after <= now()))",
+        "                                Buffers: shared hit=2",
+        "                          ->  Bitmap Index Scan on jobs_active_worker  (cost=0.00..4.14 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=1)",
+        "                                Index Cond: (lease_expires_at <= now())",
+        "                                Buffers: shared hit=1",
+        "Planning:",
+        "  Buffers: shared hit=70 read=1",
+        "Planning Time: 0.504 ms",
+        "Execution Time: 0.100 ms"
+      ]
+    }
+  }
+}

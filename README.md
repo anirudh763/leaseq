@@ -1,47 +1,22 @@
-# leaseq
+# LeaseQ
 
-Background jobs can be delayed, retried or left behind when a worker fails. LeaseQ lets operators inspect the queue, its current leases and recorded failures before confirming a recovery action. Its lease checks protect queue state from stale completion, while external effects still need their own idempotency controls.
+LeaseQ is a PostgreSQL job queue with a FastAPI interface for enqueueing, scheduling, and retrying work. Its local recovery console lets you kill a worker holding a lease and inspect the replacement claim, stale-token rejection, and audit history.
 
-## Direct operator routes
+[GitHub Pages browser simulation](https://anirudh763.github.io/leaseq/) · [CI](https://github.com/anirudh763/leaseq/actions) · [90-second demo](DEMO_WALKTHROUGH.md)
 
-The existing vanilla dashboard supports these local routes without changing its API authorization:
+The Pages version simulates queue behavior in the browser. Real recovery uses PostgreSQL and worker processes in the local sandbox.
 
-| Route | Data and actions |
-|---|---|
-| `/` | Live Queue Overview with real state counts and URL filters |
-| `/leases` | Observed workers, sampled operation metrics and up to 100 actual leased jobs |
-| `/dead-letter` | Dead-job filter, failure details/audit timeline and protected requeue confirmation |
-| `/system` | Actual `/livez`, `/readyz`, authenticated `/api/system` and Prometheus metrics |
+Developer quickstart for a fresh authenticated Compose project:
 
-The HTML shell is public; reading protected data and changing jobs require the existing in-memory
-API token entered through Settings. Refresh forgets that token. New local routes open in Live API
-mode; Browser Simulator remains an explicit, labeled alternative and does not represent PostgreSQL
-activity. Local profiles do not grant API access. The separate recovery lab below owns its processes;
-the ordinary API dashboard cannot kill arbitrary workers.
+```sh
+export LEASEQ_API_TOKEN="$(openssl rand -hex 24)"
+export LEASEQ_APP_PASSWORD="$(openssl rand -hex 24)"
+docker compose up --build
+```
 
-Assets stay under `/dashboard/assets/`; existing `/dashboard/#/jobs`, job detail, submit, operations,
-settings and PWA links remain available. Direct paths support refresh and Back/Forward. Queue filters
-live in the current tab's URL; the token is never put in a URL or browser storage. The system page
-clears protected operational data when the token is forgotten or rejected.
+Open [the operator dashboard](http://127.0.0.1:8000/dashboard/) and enter the API token from your environment. For an existing project, use `scripts/up.sh` to preserve its credentials. For the disposable recovery sandbox, use the launch command below.
 
-The warm off-white and forest interface bundles Plus Jakarta Sans with its SIL OFL notice. There is
-no frontend framework migration or new JavaScript dependency. Build the separate static Pages copy
-with the existing `python scripts/build_static_site.py`; it disables the API and preserves explicit
-simulator labeling. The static copy does not provide live operational health.
-
-Frontend checks and screenshots are recorded in `artifacts/verification/post-restart/`. Run
-`node --test tests/e2e/*test.cjs` for browser-model/profile/routing checks, and
-`BASE_URL=http://127.0.0.1:3002 node tests/e2e/product_routes.e2e.js` against the running task-owned
-API. The latter requires Playwright, axe-core, Chrome and an authorized token supplied through
-`API_TOKEN` or the task-owned root launch environment; it never prints the token. It creates only
-its own uniquely named fixture jobs and leaves their audit evidence in the task-owned queue.
-
-
-[CI status](https://github.com/anirudh763/leaseq/actions)
-
-leaseq is a PostgreSQL job queue and recovery lab. Run four real worker
-processes, kill one while it holds a job, and inspect lease recovery, stale
-completion rejection and committed database effects in the browser.
+![LeaseQ Recovery at 1440 px with four sandbox workers, an expired retry, and a rejected stale completion](assets/readme/recovery-1440.png)
 
 ## Try the recovery console
 
@@ -74,25 +49,6 @@ Status: public beta, maintained by one student on a best-effort basis. It has
 no known users and has not been validated with any. Supported scope, and how
 to report a security problem (GitHub private vulnerability reporting, no
 personal email), are in [SECURITY.md](SECURITY.md).
-
-Clients submit jobs over a small HTTP API; workers claim a job under a
-time-limited lease, do the work, and report the result with the lease token
-they were given. It exists to answer one question with evidence instead of a
-claim: if worker processes are killed at random while they hold jobs, is any
-job lost, and is any job's result recorded twice? The repository contains the
-queue, its HTTP API with bearer-token authentication, an operations dashboard
-served by the API, an isolated recovery console, a fault-injection test that kills workers with
-SIGKILL and then checks the database, and the measured results below.
-
-![LeaseQ Jobs with state filters and queue counts](docs/screenshots/jobs-1440.png)
-
-![LeaseQ job detail with attempts, events and stored results](docs/screenshots/job-details-1440.png)
-
-The desktop screenshots were captured on November 15 from the read-only demo,
-backed by Docker Compose with PostgreSQL, one API and one worker. Its seeded
-sample jobs use bundled handlers; no email or other external action is performed.
-Browser checks cover 320, 768 and 1440 px. The dashboard's tokens, layout and
-measured contrast are in [DESIGN.md](DESIGN.md).
 
 For an operator-controlled deployment template, see [Hosting LeaseQ](docs/hosting.md).
 
@@ -300,8 +256,7 @@ and Back/Forward work):
 - **Job details**: why the job is waiting (ready for a worker, retry backoff
   until a time, running until its lease ends, lease expired, dead after N of
   M attempts), the lease lifecycle as a timeline built from the audit log
-  (claims with worker and lease length, failures with the retry delay, fence
-  rejections of stale lease tokens, completion, operator actions), the
+  (claims with worker and lease length, failures with the retry delay, rejections of stale lease tokens, completion, operator actions), the
   payload and the result. Heartbeats are not in the audit log, and the page
   says so.
 - **New job**: sends text (up to 10,000 characters, the handler's
@@ -340,10 +295,40 @@ to a job's URL after either one cannot show the old payload.
 When the table contains jobs from `python -m leaseq.demo` (keys starting
 `demo-`), the dashboard says so: those jobs do no real work.
 
-Earlier browser evidence reported zero axe-core violations across 38 scanned
-states. The current dashboard browser gate is not green (see Tests below), so
-that earlier result is not a current-head accessibility pass. A manual
-screen-reader check has not been run.
+The [browser verification record](docs/verification/gates-bench-brief.md)
+lists the checked routes, widths, and workflows. A human screen-reader pass
+remains open.
+
+## Direct operator routes
+
+The existing vanilla dashboard supports these local routes without changing its API authorization:
+
+| Route | Data and actions |
+|---|---|
+| `/` | Live Queue Overview with real state counts and URL filters |
+| `/leases` | Observed workers, sampled operation metrics and up to 100 actual leased jobs |
+| `/dead-letter` | Dead-job filter, failure details/audit timeline and protected requeue confirmation |
+| `/system` | Actual `/livez`, `/readyz`, authenticated `/api/system` and Prometheus metrics |
+
+The HTML shell is public; reading protected data and changing jobs require the existing in-memory
+API token entered through Settings. Refresh forgets that token. New local routes open in Live API
+mode; Browser Simulator remains an explicit, labeled alternative and does not represent PostgreSQL
+activity. Local profiles do not grant API access. The separate recovery lab owns its processes;
+the ordinary API dashboard cannot kill arbitrary workers.
+
+Assets stay under `/dashboard/assets/`; existing `/dashboard/#/jobs`, job detail, submit, operations,
+settings and PWA links remain available. Direct paths support refresh and Back/Forward. Queue filters
+live in the current tab's URL; the token is never put in a URL or browser storage. The system page
+clears protected operational data when the token is forgotten or rejected.
+
+The warm off-white and forest interface bundles Plus Jakarta Sans with its SIL OFL notice. There is
+no frontend framework migration or new JavaScript dependency. Build the separate static Pages copy
+with the existing `python scripts/build_static_site.py`; it disables the API and preserves explicit
+simulator labeling. The static copy does not provide live operational health.
+
+Frontend checks use `node --test tests/e2e/*test.cjs` and the browser and
+accessibility commands in [Tests](#tests). Run operator browser tests only
+against a disposable local queue.
 
 ## The demo worker, and writing your own handler
 
@@ -368,11 +353,11 @@ How a job is completed depends on who runs it:
 
 - **The bundled worker** claims and heartbeats over HTTP, but completes a job
   through a direct database transaction (`finish()` in `leaseq/worker.py`,
-  which needs `LEASEQ_DATABASE_URL`): the fenced `complete` and the job's
+  which needs `LEASEQ_DATABASE_URL`): the lease-token-checked `complete` and the job's
   side effect (a row in `effects`) commit together or not at all. That is how
   the chaos test can check "one effect per job".
 - **An independent client** (any language, no database access) uses the HTTP
-  API with the lease token from its claim. It gets the same fencing on the
+  API with the lease token from its claim. It gets the same lease-token check on the
   job's state and result, but a side effect it makes elsewhere is not part of
   that transaction (see below).
 
@@ -395,7 +380,7 @@ against the Docker stack, or it will claim the job before you do
 
 To add a kind to the bundled worker, add a branch to `handle()` that returns
 the job's result, as `word_count` does. `run()` then passes that result to
-`finish()`, which stores it with the fenced `complete` in one transaction.
+`finish()`, which stores it with the lease-token-checked `complete` in one transaction.
 Keep that path: it is what stops a worker whose lease was re-issued or
 cancelled from recording a result. Work that can outlast the lease must
 heartbeat, as the `sleep` branch does. Raising an exception reports a failed
@@ -422,7 +407,7 @@ registered kinds (up to 64), heartbeat while handlers run, use bounded HTTP
 timeouts and request/response sizes, reject credential-forwarding redirects,
 and report a distinct 401 authentication error. The handler context exposes
 the stable job idempotency key as `job_key` in Python and `jobKey` in Node; use
-it for external idempotency or an outbox. Fenced completion protects LeaseQ's
+it for external idempotency or an outbox. The lease-token check protects LeaseQ's
 database state, not an external action already performed.
 
 Install the local Python project with `python -m pip install -e .`. For either
@@ -527,28 +512,32 @@ run of seed 1 on the same machine gave 63 retried jobs in 29.7 s.
 
 ### Tests
 
-```
-python -m pytest -q
+Point `LEASEQ_DATABASE_URL` at a disposable PostgreSQL cluster, such as the
+one started by `scripts/dev_postgres.sh start`, then run:
+
+```sh
+python -m pytest -q -rs
 ```
 
-The latest full Python run collected 200 tests: 196 passed, 4 skipped, none
-failed, using Python 3.13.1 and PostgreSQL 16.16. It included the operator
-endpoints, migration/startup checks, Python and Node SDK clients against the
-local API, and the sandbox runtime with real PostgreSQL and four worker
-processes. The four browser skips in that backend run were tested separately:
-all six dashboard cases (including the two new operator workflows) passed across
-the final targeted runs. The visual gate checked 38 behaviors and 20 axe states.
-The React sandbox passed its six unit tests, production build, real worker
-recovery/browser flow at 320/768/1440 and four abuse-boundary checks, with no
-unexpected console errors. These runs used private local task databases and do
-not establish cloud capacity or a manual screen-reader result.
+The two sandbox-runtime tests require the separate
+`LEASEQ_SANDBOX_ADMIN_URL` for `leaseq_sandbox_admin`. Without it, pytest
+reports a skip and tells you how to opt in. A wrong explicit database name
+is an error.
 
-The 83/83 sabotage result in earlier branch evidence predates the current
-operator and dashboard changes; it is historical, not current-head verification.
+The opted-in sandbox tests passed 24 cases. The Docker-hosted sandbox
+browser suite passed 13 flow checkpoints and 12 axe states across 320,
+768, and 1440 px, and four abuse checks passed. The isolated operator demo
+passed its workflow and 20 axe and overflow states. See the
+[verification record](docs/verification/gates-bench-brief.md) for setup and
+the real SIGTERM, SIGKILL, and database restart evidence.
 
 ### Benchmark
 
-The current priority and kind-filtered claim path was measured directly via
+The [local Docker run](docs/bench/README.md) reports direct claim throughput
+and enqueue-to-claim p50, p95, and p99 with 1, 4, and 8 workers on 2,000 jobs.
+It includes the analyzed plans for a ready queue and a 100,000-row future backlog.
+
+Earlier priority and kind-filtered claim measurements used
 `queue.claim` (not HTTP) on local PostgreSQL 16.16, at 10k, 100k and 1M small
 rows. The host was macOS 26.5.2 arm64, 8 logical CPUs and 16 GiB RAM; PostgreSQL
 used 128 MiB shared buffers, 4 GiB effective cache, 4 MiB work memory and
@@ -571,19 +560,17 @@ no `word_count` match. Four-worker workload has equal due, priority-0 shares of
 `word_count`, `sleep`, `noop`, and `custom`; each worker filters to one kind
 and makes 50 claims. At 1M rows, baseline EXPLAIN plans for future, rare, and
 absent filters scanned and sorted the table, filtering 999,999, 999,999, and
-1,000,000 rows. A scratch-only partial index on `(kind, run_after)` for queued
-rows changed those plans to bitmap heap scans with three shared blocks read;
+1,000,000 rows. The partial `jobs_kind_queued_due` index on `(kind, run_after)` for queued
+rows is installed by the default schema. Adding it in that earlier test changed those plans to bitmap heap scans with three shared blocks read;
 the measured index used about 7.1 MB per million small rows. The query itself
 was unchanged. Ready and mixed workloads continued to use the existing ordered
 priority index. Measurements came from separate scratch runs, not paired
-statistical trials. The index's sustained write cost was not measured. Full
-plans, distributions, and limits are in the local task artifact `operator-load/report.md`;
-that artifact path is outside this repository and may not exist in other copies.
+statistical trials. The index's sustained write cost was not measured.
 
 ### Docker
 
 The 2026-11-14 isolated sandbox was also tested locally in Docker: the production
-image runs as uid 999, the real PostgreSQL engine and four original workers run
+image ran as a non-root user, the real PostgreSQL engine and four original workers run
 the chaos flows, and browser and abuse checks cover its published loopback port.
 This disposable lab has a private database network and a separate gateway network
 for host publication. It is not a public hosted service or a durability test.
@@ -632,7 +619,7 @@ passed.
 
 ## Design decisions
 
-**1. At-least-once delivery with a fenced, idempotent completion, not
+**1. At-least-once execution with a lease-token-checked completion, not
 "exactly once".** A worker can die after doing the work but before reporting
 it, and the queue cannot tell that apart from a worker that never started. So
 the job has to be handed out again, which means it may run more than once.
@@ -662,7 +649,7 @@ cannot be edited by application code or by accident. Rejected: logging events
 to a file or in a second transaction, where a crash between the two leaves the
 log and the table disagreeing.
 
-**4. The token is the fence, not the clock.** A worker whose lease has expired
+**4. The lease token determines which attempt may write.** A worker whose lease has expired
 but has not been re-issued may still complete. Claim and complete lock the
 same row, so one goes first: either the job is done before anyone re-claims
 it, or the token has changed and the completion matches nothing. Rejected:
@@ -672,7 +659,7 @@ so worker clocks do not matter.
 
 **5. No unique constraint on `effects.job_id`.** With one, the test's "one
 effect per job" check would pass because of the constraint, not because of the
-fencing. Leaving it out makes the chaos test measure the mechanism, and the
+lease-token check. Leaving it out makes the chaos test measure the mechanism, and the
 negative control shows duplicates do appear without it. Rejected for this
 repository, recommended in real use: adding the constraint as a second guard.
 
@@ -685,9 +672,6 @@ repository, recommended in real use: adding the constraint as a second guard.
 - The chaos test is evidence, not proof. It ran three seeds on one machine and
   kills only worker processes. It does not kill the API server or PostgreSQL,
   cut the network, or fill the disk.
-- The current Python full-suite run used PostgreSQL 16.16 and Python 3.13.1;
-  historical chaos runs used PostgreSQL 16.15. Browser gates on the current
-  head have 4 passes and 2 failures, so they are not currently green.
 - Reusing an idempotency key with a different body returns the original job
   and ignores the new body. No error is raised.
 - One shared token for everyone: no users, roles or audit of who requeued or
@@ -745,11 +729,11 @@ Local verification: [2026-11-15/16 checks and limits](docs/verification/release-
 
 The optional `LEASEQ_DEMO_DATABASE_URL` must name a **different database ending in `_demo`** owned by a dedicated demo role. Leave it unset in ordinary deployments. The local Compose setup provisions it separately; it never seeds the live queue. Run one API process for this local-only demonstration; it is not a public multi-tenant service.
 
-Open `/`, `/leases`, or `/dead-letter` on the loopback host. The API advertises demo availability through `/healthz`. The demo starts with four idempotent sample jobs (queued, recoverable, completed, failed). **Run Interactive Demo** starts a task-owned Python worker. **Complete Active Lease** demonstrates the normal path. **Simulate Worker Crash** sends SIGKILL only to that process, waits for the real six-second PostgreSQL lease to expire, starts a replacement worker, and attempts the stale completion. Ownership history shows the real rejection; token fingerprints identify the old and replacement authority without exposing the tokens. No production timeout or ordinary worker is changed.
+Open `/`, `/leases`, or `/dead-letter` on the loopback host. The API advertises demo availability through `/healthz`. The demo starts with four idempotent sample jobs (queued, recoverable, completed, failed). **Run Interactive Demo** starts a task-owned Python worker. **Complete Active Lease** demonstrates the normal path. **Simulate Worker Crash** sends SIGKILL only to that process, waits for the real six-second PostgreSQL lease to expire, starts a replacement worker, and attempts the stale completion. Ownership history shows the real rejection; token fingerprints identify the old and replacement authority without exposing the tokens. This demo uses its own lease configuration.
 
 **Enqueue Sample Job** creates another recoverable sample (maximum 12 records; history is retained until an explicit reset). **Replay Dead-Letter Job** requeues the failed sample once per reset. **Reset demo** asks for confirmation, stops its owned worker, and recreates only the dedicated demo database’s sample schema with the original four jobs. It deletes demo history; live queue records and audit logs remain untouched. Refresh and other tabs read the same demo backend while navigation remains independent. The local endpoints require a loopback Host and same-origin POST, have a separate action limit, and inherit request-body limits. Browser Simulator remains a distinct synthetic option on static hosting.
 
-Focused verification: `pytest -q tests/test_local_demo.py tests/test_security.py tests/test_api.py` passed 89 tests against PostgreSQL on 2026-11-16. This covers isolated seeding, actual worker kill/recovery, changed fencing-token fingerprints, stale completion rejection, normal completion, replay, host/origin denial, action validation and rate limiting. Browser and container results are recorded in the coordinator's product repair report.
+Focused verification: `pytest -q tests/test_local_demo.py tests/test_security.py tests/test_api.py` passed 89 tests against PostgreSQL on 2026-11-16. This covers isolated seeding, actual worker kill/recovery, changed lease-token fingerprints, stale completion rejection, normal completion, replay, host/origin denial, action validation and rate limiting. Browser and container results are recorded in the coordinator's product repair report.
 
 
 ### Canonical browser workspaces

@@ -118,7 +118,7 @@ scenario. Monitor readiness separately from process liveness.
 ## Before opening it to more users
 
 Keep this deployment private to trusted operators. There is one shared token,
-no per-user roles, quotas or tenant isolation. Queue fencing rejects stale
+no per-user roles, quotas or tenant isolation. Lease-token checks reject stale
 completion writes; it cannot undo an external side effect a worker already made.
 
 Start with one API and one worker. Observe queue delay, database connections,

@@ -188,7 +188,7 @@ async def _reply(send, status: int, body: bytes, extra_headers=()) -> None:
 # The dashboard loads only its own files, never runs inline script, and may not
 # be framed. The API docs page (/docs) loads Swagger UI from a CDN, so the
 # policy is applied to the dashboard paths only.
-DASHBOARD_CSP = ("default-src 'none'; script-src 'self' 'sha256-9PQI/5CckZC1YQ+tNlURtpHwVLgEKrQYDjOS6PjobY4='; style-src 'self'; font-src 'self'; "
+DASHBOARD_CSP = ("default-src 'none'; script-src 'self' 'sha256-TylxQ3NofijM/bkWwvZ/bL4FFfJZgBv577FoVddVMnk='; style-src 'self'; font-src 'self'; "
                  "img-src 'self'; manifest-src 'self'; connect-src 'self' https: http://localhost http://127.0.0.1; base-uri 'none'; form-action 'none'; "
                  "frame-ancestors 'none'")
 

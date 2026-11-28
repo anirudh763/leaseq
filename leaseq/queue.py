@@ -22,6 +22,15 @@ PUBLIC = ("id, kind, payload, state, attempts, max_attempts, run_after, priority
           "lease_expires_at, leased_by, idempotency_key, result, created_at, updated_at")
 
 
+CLAIM_CANDIDATE_SQL = (
+    "SELECT id, state, attempts, max_attempts, leased_by FROM jobs "
+    "WHERE ((state = 'queued' AND run_after <= now()) "
+    "   OR (state = 'leased' AND lease_expires_at <= now())) "
+    "{kind_filter}"
+    "ORDER BY priority DESC, id LIMIT 1 FOR UPDATE SKIP LOCKED"
+)
+
+
 class JobNotFound(Exception):
     pass
 
@@ -72,7 +81,7 @@ def enqueue(conn: Connection, kind: str, payload: dict, idempotency_key: str,
 
 def claim(conn: Connection, worker_id: str, lease_seconds: float,
           kinds: list[str] | None = None) -> dict | None:
-    """Lease the oldest runnable job, or return None if there is none.
+    """Lease the highest-priority runnable job, breaking ties by ID.
 
     Runnable means: queued and due, or leased with an expired lease (its worker
     is presumed dead). SKIP LOCKED makes concurrent claimers pass over a row
@@ -86,11 +95,7 @@ def claim(conn: Connection, worker_id: str, lease_seconds: float,
             (worker_id, Jsonb(kinds or [])))
         while True:
             job = conn.execute(
-                "SELECT id, state, attempts, max_attempts, leased_by FROM jobs "
-                "WHERE ((state = 'queued' AND run_after <= now()) "
-                "   OR (state = 'leased' AND lease_expires_at <= now())) "
-                + (" AND kind = ANY(%s) " if kinds is not None else "") +
-                "ORDER BY priority DESC, id LIMIT 1 FOR UPDATE SKIP LOCKED",
+                CLAIM_CANDIDATE_SQL.format(kind_filter=" AND kind = ANY(%s) " if kinds is not None else ""),
                 (kinds,) if kinds is not None else ()).fetchone()
             if job is None:
                 return None
