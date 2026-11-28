@@ -31,7 +31,7 @@ Workers claim ready rows in PostgreSQL with `FOR UPDATE SKIP LOCKED`. Every clai
 
 ## Evidence
 
-- The local Docker benchmark observed [251.60 committed claims per second](docs/bench/README.md#results) with four workers. It measured database claims without HTTP or job execution.
+- The local Docker benchmark observed [251.60 committed claims per second](docs/bench/README.md#results). It measured database claims without HTTP or job execution.
 - The recorded local verification logged [262 passing tests and two intentional skips](handbook/verification/gates-bench-brief.md#commands). The run with the isolated database opted in passed [24 sandbox cases](handbook/verification/gates-bench-brief.md#commands).
 
 ## Limits
