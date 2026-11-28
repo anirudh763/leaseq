@@ -762,7 +762,7 @@ function simulatorControls() {
   text.value = model.text || DEFAULT_SIM_TEXT;
   const status = el("p",{id:"simulator-status",role:"status","aria-live":"polite"});
   const state = el("dl",{class:"simulator-state",id:"simulator-state"});
-  const events = el("ol",{id:"simulator-events",class:"simulator-events",tabindex:0,"aria-labelledby":"simulator-events-label"});
+  const events = el("ol",{id:"simulator-events",class:"simulator-events","aria-labelledby":"simulator-events-label"});
   const error = el("p",{id:"simulator-error",class:"field-error",role:"alert"});
   const batchSize=el("input",{id:"simulator-batch-size",type:"number",min:"1",max:String(LeaseQSimulator.maxBatch),step:"1",value:"3"});
   const actions = [
@@ -792,6 +792,7 @@ function simulatorControls() {
     const totals=LeaseQSimulator.counts(model);
     state.replaceChildren(el("dt",{text:"Queue state"}),el("dd",{text:job?`Job ${job.id}: ${job.state}`:"empty"}),el("dt",{text:"Queued / leased / done / dead"}),el("dd",{text:`${totals.queued} / ${totals.leased} / ${totals.done} / ${totals.dead}`}),el("dt",{text:"Attempts"}),el("dd",{text:job?`${job.attempts} of ${job.maxAttempts}`:"0"}),el("dt",{text:"Current worker"}),el("dd",{text:job?.worker||"none"}),el("dt",{text:"Lease token"}),el("dd",{class:"mono",text:job?.token||"none"}),el("dt",{text:"Lease expires at"}),el("dd",{text:job?.leaseExpiresAt===null||job?.leaseExpiresAt===undefined?"none":`${job.leaseExpiresAt} virtual ms`}),el("dt",{text:"Result"}),el("dd",{text:job?.result?`${job.result.words} words, ${job.result.lines} lines`:"not completed"}),el("dt",{text:"Session events"}),el("dd",{text:`${model.events.length} retained; ${model.eventsDropped>=Number.MAX_SAFE_INTEGER?`at least ${Number.MAX_SAFE_INTEGER}`:model.eventsDropped} earlier entries omitted`}));
     events.replaceChildren(...model.events.map((entry)=>el("li",{text:entry})));
+    events.tabIndex = model.events.length ? 0 : -1;
     batchSize.max=String(Math.min(LeaseQSimulator.maxBatch,LeaseQSimulator.maxJobs-totals.total));batchSize.disabled=totals.total>=LeaseQSimulator.maxJobs;
     reportText.textContent=simulatorIncidentMarkdown(model);
     section.querySelector("#simulator-download-report").disabled=!model.jobs.length;section.querySelector("#simulator-print-report").disabled=!model.jobs.length;

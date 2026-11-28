@@ -89,15 +89,26 @@ const close = (server) => new Promise((resolve) => server.close(resolve));
         assert.equal(simAxe.violations.filter(v=>['critical','serious'].includes(v.impact)).length,0,JSON.stringify(simAxe.violations));
         await page.locator('#simulator-reset').click();
         await page.waitForFunction(() => document.querySelector('#simulator-status')?.textContent === 'No simulated job has been enqueued.');
-        for(const action of ['enqueue','claim-a','heartbeat','crash','advance','claim-b','stale','complete']) await page.locator(`[data-sim-action="${action}"]`).click();
-        await page.getByText(/attempt 2 of 3; virtual clock 5000 ms/).waitFor();
-        await page.locator('#simulator-state').getByText('3 words, 2 lines',{exact:true}).waitFor();
         const historySummary = page.getByText('Session event history', { exact: true });
         await historySummary.focus();
         await page.keyboard.press('Enter');
         await page.keyboard.press('Tab');
         assert.equal(await page.locator('#simulator-events').evaluate(list => list === document.activeElement),
+          false, 'empty session history adds no Tab stop');
+        await historySummary.press('Enter');
+        for(const action of ['enqueue','claim-a','heartbeat','crash','advance','claim-b','stale','complete']) await page.locator(`[data-sim-action="${action}"]`).click();
+        await page.getByText(/attempt 2 of 3; virtual clock 5000 ms/).waitFor();
+        await page.locator('#simulator-state').getByText('3 words, 2 lines',{exact:true}).waitFor();
+        const advanceClock = page.getByRole('button', { name: 'Advance virtual time 5 seconds' });
+        for (let step = 0; step < 10; step++) await advanceClock.click();
+        await historySummary.focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Tab');
+        const history = page.getByRole('list', { name: 'Session event history' });
+        assert.equal(await history.evaluate(list => list === document.activeElement && list.scrollHeight > list.clientHeight),
           true, 'keyboard focus enters the expanded session event history');
+        await page.keyboard.press('PageDown');
+        await page.waitForFunction(() => document.querySelector('#simulator-events').scrollTop > 0);
         const historyViolations = await page.evaluate(async () =>
           (await axe.run({ runOnly: ['scrollable-region-focusable'] })).violations);
         assert.deepEqual(historyViolations, [], 'scrollable event history is reachable by keyboard');
