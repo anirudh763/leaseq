@@ -1,12 +1,12 @@
 # Contributing
 
 Thanks for helping. leaseq is a small reference implementation of a
-lease-and-fence job queue, so the most useful contributions are careful ones.
+lease-based job queue, so the most useful contributions are careful ones.
 
 ## Ways to help
 
 - **Try to break the guarantee.** If you can make a job get lost, or get a
-  result recorded twice, with the fenced workers, open a "Queue guarantee"
+  result recorded twice, with lease-token checks enabled, open a "Queue guarantee"
   issue with the command and seed. That is the one claim this project makes.
 - **Run the fault-injection test elsewhere.** `python scripts/chaos.py --seed N`
   on another machine or PostgreSQL version, and share the JSON it prints.

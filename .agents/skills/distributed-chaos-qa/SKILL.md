@@ -9,7 +9,7 @@ Use the exact repository engine, published fixtures and existing tests. Add repr
 
 1. Batch enqueue and lease acquisition on real PostgreSQL, including four isolated sandbox workers where configured.
 2. Kill a sandbox worker process mid-job with actual SIGKILL; observe PostgreSQL lease expiry and safe retry. Never expose arbitrary PID/process killing.
-3. Stale worker late completion: monotonic fencing token rejected and observed in event history.
+3. Stale worker late completion: stale lease token rejected and observed in event history.
 4. Duplicate idempotency key: deterministic existing-job behavior and conflict handling, no duplicate execution claim without evidence.
 5. Poison job repeat failures: bounded retries then real DLQ/quarantine, with safe inspection/replay authorization.
 6. Worker wall-clock skew: lease decisions use PostgreSQL NOW()/database time; prove behavior against the real queue, not patched app clocks alone.

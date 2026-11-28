@@ -19,7 +19,7 @@ The layout, contrast and functional checks must pass together before release.
   guessed 0.
 - **Lease lifecycle timeline** on Job details: one item per audit event
   (enqueued, claimed with worker and lease length, failed with retry delay,
-  completed, dead with the error, fence rejections of stale lease tokens,
+  completed, dead with the error, rejections of calls with stale lease tokens,
   operator requeue/cancel). Two derived items are labelled "Derived": a lease
   that expired (a claim with no report before the next claim) and "Current lease".
   Heartbeats are not in the audit log, and the page says so.

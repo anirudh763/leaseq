@@ -23,9 +23,9 @@ measurement; write amplification, cold-cache behavior, other distributions,
 multi-host contention and cloud capacity were not established. See the README
 benchmark section for workload definitions and limits.
 
-The random lease capability is checked during completion/failure and fences stale queue writes. `attempts` is the monotonic claim count and remains monotonic on requeue; it is not a numeric fencing token enforced by an arbitrary external side-effect service. Delivery is at least once. A handler may run more than once after a crash or lease expiry.
+A random lease token is checked during completion, failure, and heartbeat. Reclaiming replaces the token and rejects stale queue writes. `attempts` is the monotonic claim count and remains monotonic on requeue; it is not a numeric fencing token enforced by an arbitrary external side-effect service. Delivery is at least once. A handler may run more than once after a crash or lease expiry.
 
-Queue effects written through the worker's `finish()` helper and the fenced completion are committed in one database transaction. External effects (email, payment, remote API) cannot join that transaction and may happen more than once; use a downstream idempotency key or a service integration designed for that system.
+Queue effects written through the worker's `finish()` helper and the token-checked completion are committed in one database transaction. External effects (email, payment, remote API) cannot join that transaction and may happen more than once; use a downstream idempotency key or a service integration designed for that system.
 
 The authenticated core accepts JSON bodies up to 64 KiB (the operator may lower the cap), with a ten-second total body-read deadline. Job rows are read fresh; `/jobs`, `/stats` and `/metrics` share aggregate state counts cached per API process for up to five seconds. `/stats` publishes snapshot time and maximum age in response headers. Token buckets bound authenticated requests to 60,000/minute/address and public requests to 120/minute/address by default. Operators may configure the budgets. Health probes have a separate bounded 120/minute/address admission map. These are per-process controls, not global tenant or spending quotas.
 
@@ -72,7 +72,7 @@ flowchart LR
   Producer[Producer] --> API[Proposed API service]
   API -->|transactional enqueue| RDS[(Proposed RDS PostgreSQL Multi-AZ)]
   RDS -->|claim with SKIP LOCKED| Worker[Proposed worker service]
-  Worker -->|fenced completion and DB effects| RDS
+  Worker -->|token-checked completion and DB effects| RDS
   EventBridge[Proposed EventBridge schedule] --> SF[Proposed Step Functions workflow]
   SF -->|invoke bounded maintenance or recovery task| API
   API -. optional adapter, semantics to design .-> SQS[Proposed SQS integration]

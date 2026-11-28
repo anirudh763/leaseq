@@ -14,7 +14,7 @@ This runbook covers the authenticated reference queue and its separate disposabl
 1. Check the job's current state, `attempts`, `max_attempts`, lease expiry and lifecycle events.
 2. For an expired lease, allow a worker claim to recover it, or verify worker/database connectivity. A stale completion is expected to receive a conflict/rejection.
 3. For a dead job, inspect the failure reason and external system before using the supported requeue action. Requeue preserves `attempts` and history while increasing the permitted attempt ceiling.
-4. Before retrying a job that may have performed an external action, check the downstream system or idempotency key. Queue fencing cannot undo an external side effect.
+4. Before retrying a job that may have performed an external action, check the downstream system or idempotency key. The lease-token check only governs writes to the queue.
 
 ## Database recovery
 

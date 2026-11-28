@@ -9,7 +9,9 @@ point, or that finishes after its lease was re-issued, leaves no effect behind.
 """
 import argparse
 import os
+import signal
 import time
+from collections.abc import Callable
 
 import httpx
 import psycopg
@@ -132,44 +134,48 @@ def api_client(api_url: str, token: str | None = None) -> httpx.Client:
 
 def run(api_url: str, worker_id: str, lease_seconds: float, poll_seconds: float,
         unfenced: bool = False, token: str | None = None,
-        kinds: tuple[str, ...] = HANDLER_KINDS) -> None:
-    api = api_client(api_url, token)
-    conn = db.connect()
-    while True:
+        kinds: tuple[str, ...] = HANDLER_KINDS,
+        should_stop: Callable[[], bool] | None = None) -> None:
+    with api_client(api_url, token) as api:
+        conn = db.connect()
         try:
-            r = api.post("/jobs/claim", json={"worker_id": worker_id,
-                                              "lease_seconds": lease_seconds,
-                                              "kinds": list(kinds)})
-            if r.status_code == 204:
-                time.sleep(poll_seconds)
-                continue
-            if r.status_code == 401:
-                raise SystemExit("the API rejected the token: set LEASEQ_API_TOKEN to the API's token")
-            r.raise_for_status()
-            job = r.json()
-            try:
-                result = handle(job, api, lease_seconds)
-            except LeaseLost:
-                continue
-            except Exception as exc:    # the job failed, not the worker: report it
-                report_failure(api, job, exc)
-                continue
-            try:
-                finish(conn, job, result, worker_id, unfenced)
-            except psycopg.OperationalError:
-                if unfenced:
-                    raise
-                conn.close()
-                conn = db.connect()
-                finish(conn, job, result, worker_id, unfenced)
-        except httpx.HTTPError:
-            time.sleep(poll_seconds)    # API unreachable; whatever we held will expire
-        except psycopg.OperationalError:
-            time.sleep(poll_seconds)    # database connection dropped; reconnect
-            try:
-                conn = db.connect()
-            except psycopg.OperationalError:
-                pass
+            while should_stop is None or not should_stop():
+                try:
+                    r = api.post("/jobs/claim", json={"worker_id": worker_id,
+                                                      "lease_seconds": lease_seconds,
+                                                      "kinds": list(kinds)})
+                    if r.status_code == 204:
+                        time.sleep(poll_seconds)
+                        continue
+                    if r.status_code == 401:
+                        raise SystemExit("the API rejected the token: set LEASEQ_API_TOKEN to the API's token")
+                    r.raise_for_status()
+                    job = r.json()
+                    try:
+                        result = handle(job, api, lease_seconds)
+                    except LeaseLost:
+                        continue
+                    except Exception as exc:    # the job failed, not the worker: report it
+                        report_failure(api, job, exc)
+                        continue
+                    try:
+                        finish(conn, job, result, worker_id, unfenced)
+                    except psycopg.OperationalError:
+                        if unfenced:
+                            raise
+                        conn.close()
+                        conn = db.connect()
+                        finish(conn, job, result, worker_id, unfenced)
+                except httpx.HTTPError:
+                    time.sleep(poll_seconds)    # API unreachable; whatever we held will expire
+                except psycopg.OperationalError:
+                    time.sleep(poll_seconds)    # database connection dropped; reconnect
+                    try:
+                        conn = db.connect()
+                    except psycopg.OperationalError:
+                        pass
+        finally:
+            conn.close()
 
 
 def main() -> None:
@@ -183,8 +189,17 @@ def main() -> None:
     a = p.parse_args()
     # The token comes from the environment only, never the command line, so it
     # does not show up in `ps` output or shell history.
+    stopping = False
+
+    def request_stop(_signum, _frame):
+        nonlocal stopping
+        stopping = True
+
+    # A signal stops the next poll. The current handler keeps its ordinary
+    # heartbeat, completion, and failure behavior until it returns.
+    signal.signal(signal.SIGTERM, request_stop)
     run(a.api, a.worker_id, a.lease_seconds, a.poll_seconds, a.unfenced,
-        os.environ.get("LEASEQ_API_TOKEN"))
+        os.environ.get("LEASEQ_API_TOKEN"), should_stop=lambda: stopping)
 
 
 if __name__ == "__main__":

@@ -33,7 +33,7 @@ Security section of the README).
 
 - The HTTP API in `leaseq/api.py` and `leaseq/security.py`: bearer-token
   checks, the request body limit, input validation, error responses.
-- Lease fencing in `leaseq/queue.py` and `leaseq/schema.sql`: anything that
+- Lease-token checks in `leaseq/queue.py` and `leaseq/schema.sql`: anything that
   lets a worker whose lease was re-issued or cancelled record a result, or
   that edits the append-only `job_events` log through the API.
 - The dashboard (`leaseq/dashboard/`): script injection through job data,

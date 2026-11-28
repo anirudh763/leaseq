@@ -160,3 +160,38 @@ def test_completion_retry_is_fenced_and_bounded(tmp_path, mode, unfenced, finish
     with running_worker(tmp_path, mode, unfenced) as (conn, job, events):
         assert_run(conn, job, events, state="dead", finish_calls=finish_calls,
                    effects=0, completed=0)
+
+
+def test_sigterm_drains_owned_job_without_claiming_another(db_url):
+    """SIGTERM leaves the current short job to finish and stops taking work."""
+    api_proc, base = harness.start_api(db_url)
+    worker_proc = None
+    try:
+        with httpx.Client(base_url=base, headers=harness.auth_headers(), timeout=5) as client:
+            submitted = client.post("/jobs", headers={"Idempotency-Key": "sigterm-current"}, json={
+                "kind": "sleep", "payload": {"ms": 1200}, "max_attempts": 2,
+            })
+            assert submitted.status_code == 201
+            job_id = submitted.json()["id"]
+            worker_proc = harness.start_worker(db_url, base, "sigterm-test", 5)
+            with db.connect(db_url) as conn:
+                read_job = lambda: conn.execute(
+                    "SELECT state, attempts FROM jobs WHERE id=%s", (job_id,)
+                ).fetchone()
+                wait_for(read_job, lambda row: row["state"] == "leased", "worker never claimed first job")
+                other = client.post("/jobs", headers={"Idempotency-Key": "sigterm-next"}, json={"kind": "noop"})
+                assert other.status_code == 201
+                worker_proc.terminate()
+                assert worker_proc.wait(timeout=8) == 0
+                assert read_job() == {"state": "done", "attempts": 1}
+                assert conn.execute(
+                    "SELECT count(*) AS n FROM effects WHERE job_id=%s", (job_id,)
+                ).fetchone()["n"] == 1
+                assert conn.execute(
+                    "SELECT state, attempts FROM jobs WHERE id=%s", (other.json()["id"],)
+                ).fetchone() == {"state": "queued", "attempts": 0}
+    finally:
+        for proc in (worker_proc, api_proc):
+            if proc is not None and proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
