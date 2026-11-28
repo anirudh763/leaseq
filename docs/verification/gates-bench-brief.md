@@ -17,7 +17,7 @@ npm --prefix frontend run build
 python scripts/build_static_site.py
 ```
 
-The opted-in URL must name the isolated `leaseq_sandbox_admin` database. The two real-runtime cases skip with instructions when it is absent. An explicitly supplied URL targeting the wrong database still fails. The full local run also used the repository’s disposable `LEASEQ_TEST_ENV_FILE` fixture for its application-role check on loopback port 55444.
+The opted-in URL must name the isolated `leaseq_sandbox_admin` database. The two real-runtime cases skip with instructions when it is absent. An explicitly supplied URL targeting the wrong database still fails. The full local run reported **262 passed, zero failures, and two skips** with that setting unset. It also used the repository’s disposable `LEASEQ_TEST_ENV_FILE` fixture for its application-role check on loopback port 55444. The opted-in sandbox suite reported **24 passed, zero failures or skips**.
 
 For the operator’s optional demo, start the API with `LEASEQ_DEMO_DATABASE_URL` set to a separate owned database ending in `_demo` and a random local `LEASEQ_API_TOKEN`.
 
@@ -28,6 +28,14 @@ BASE_URL=http://127.0.0.1:18766 ARTIFACT_DIR="$LOCAL_EVIDENCE" \
 ```
 
 The operator demo passed its recovery and keyboard flows and 20 axe and overflow states. It exercised the real kill and replacement, stale completion, completion, enqueue, and dead-letter replay. It also checked three independent tabs, history and refresh, and a controlled outage followed by a real reset. This is separate from the four-worker sandbox below.
+
+## Mutation checks
+
+```sh
+python tools/sabotage.py --report "$LOCAL_EVIDENCE/sabotage.json"
+```
+
+Run this on an isolated checkout and task-owned PostgreSQL. The tool temporarily edits files and restores them after each negative control. Local verification partitioned the same configured mutation list across four independent checkout/database pairs.
 
 ## Docker recovery evidence
 

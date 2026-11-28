@@ -524,7 +524,7 @@ The two sandbox-runtime tests require the separate
 reports a skip and tells you how to opt in. A wrong explicit database name
 is an error.
 
-The opted-in sandbox tests passed 24 cases. The Docker-hosted sandbox
+The local full run reported 262 passed, zero failures, and two intentional sandbox skips. With the isolated administrator URL set, the sandbox suite passed all 24 cases, including the two skipped by default. The Docker-hosted sandbox
 browser suite passed 13 flow checkpoints and 12 axe states across 320,
 768, and 1440 px, and four abuse checks passed. The isolated operator demo
 passed its workflow and 20 axe and overflow states. See the
