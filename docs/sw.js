@@ -30,7 +30,7 @@ const REQUIRED = [
 ];
 // Generated from the packaged files during release preparation.
 const SHA256 = Object.freeze({
-  './': '541bbc5adc946e5ad5cf6a08fc93ac7ff98d96548bd00ea12191f65d3b067855',
+  './': '38ead0cfd84ebedf11c8e4bc25e6efdc12b018b5df599fc9fc36f8378b6ec8d5',
   './manifest.webmanifest': '945090bbf5d4e6baec19e4d1b9939adcfce819fc874604eade88db746b7f8bea',
   './pages/privacy.html': 'fcf24b03133cc9c98da6865c6ea94fa8397f29c8b347e328a1f6ed247f9b4e68',
   './pages/terms.html': 'cdbc6afd001879f06a3da7dfcef3833eae0e697abbb7d5eb5cedbf8980dff87b',

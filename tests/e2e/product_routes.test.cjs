@@ -36,6 +36,9 @@ test('static Pages keeps its landing, hash routes and script-relative sample pat
   assert.equal(hosted.parseLocation({ pathname: '/', hash: '' }).name, 'landing');
   assert.equal(hosted.parseLocation({ pathname: '/leaseq/', hash: '#/jobs' }).name, 'jobs');
   assert.equal(vm.runInContext('SAMPLE_TEXT', hosted), 'https://example.test/leaseq/assets/sample/pride-and-prejudice-ch1.txt');
+  const index = fs.readFileSync(path.join(__dirname, '../../docs/index.html'), 'utf8');
+  assert.match(index, /href="https:\/\/github\.com\/anirudh763\/leaseq\/blob\/main\/handbook\/REFERENCE\.md">API reference<\/a>/);
+  assert.doesNotMatch(index, /href="\/openapi\.json"/);
 });
 
 test('manual token validation invalidates older anonymous reads and releases its pending guard', async () => {

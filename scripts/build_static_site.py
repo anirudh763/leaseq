@@ -57,6 +57,10 @@ def main() -> None:
     index = OUTPUT / "index.html"
     html = index.read_text()
     html = html.replace("/dashboard/", "./")
+    html = html.replace(
+        '<a href="/openapi.json">OpenAPI description (JSON)</a>',
+        '<a href="https://github.com/anirudh763/leaseq/blob/main/handbook/REFERENCE.md">API reference</a>',
+    )
     html, replaced = re.subn(r'(<meta\s+name="leaseq-api-base"\s+content=")[^"]*(">)', r'\1none\2', html, count=1)
     if replaced != 1:
         raise SystemExit("Expected exactly one LeaseQ API-origin meta setting in static output.")
