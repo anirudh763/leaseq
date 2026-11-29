@@ -5,7 +5,7 @@ if(!BASE)throw Error('Set BASE_URL');
  const browser=await chromium.launch({headless:true,...(CHROME?{executablePath:CHROME}:{})});
  try{
   const context=await browser.newContext(),a=await context.newPage(),b=await context.newPage();
-  await Promise.all([a.goto(`${BASE}/dashboard/#/signup`),b.goto(`${BASE}/dashboard/#/signup`)]);
+  await Promise.all([a.goto(`${BASE}/dashboard/#/app/connection?profile=create`),b.goto(`${BASE}/dashboard/#/app/connection?profile=create`)]);
   const dup=await Promise.allSettled([a.evaluate(()=>LeaseQProfiles.create('same@example.test','long-safe-password-a')),b.evaluate(()=>LeaseQProfiles.create('same@example.test','long-safe-password-b'))]);
   if(dup.filter(x=>x.status==='fulfilled').length!==1)throw Error('Concurrent duplicate signup was not serialized');
   const ids=await a.evaluate(()=>JSON.parse(localStorage.getItem('leaseq:profiles:v1:index')));if(ids.length!==1)throw Error('Concurrent duplicate left an inconsistent profile index');
@@ -20,7 +20,7 @@ if(!BASE)throw Error('Set BASE_URL');
   },all[0]);
   if(!checks.unknown||!checks.oversize||!checks.unsupported)throw Error(`Corrupt/oversize/fallback checks failed: ${JSON.stringify(checks)}`);
   const blocked=await browser.newContext();await blocked.addInitScript(()=>{Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem(){throw new DOMException('blocked','SecurityError')},setItem(){throw new DOMException('blocked','SecurityError')},removeItem(){throw new DOMException('blocked','SecurityError')}}});});
-  const p=await blocked.newPage();await p.goto(`${BASE}/dashboard/#/signup`);await p.getByLabel('Email').fill('blocked@example.test');await p.getByLabel('Password').fill('long-safe-password-f');await p.getByRole('button',{name:'Create profile'}).click();await p.getByRole('alert').filter({hasText:/blocked|denied|storage/i}).waitFor();
+  const p=await blocked.newPage();await p.goto(`${BASE}/dashboard/#/app/connection?profile=create`);await p.locator('#profile-form').getByLabel('Email').fill('blocked@example.test');await p.locator('#profile-form').getByLabel('Password',{exact:true}).fill('long-safe-password-f');await p.getByRole('button',{name:'Create profile'}).click();await p.getByRole('alert').filter({hasText:/blocked|denied|storage/i}).waitFor();
   process.stdout.write(JSON.stringify({concurrent_same_email_single_winner:true,concurrent_distinct_profiles_preserved:true,unknown_fields_rejected:checks.unknown,oversize_blob_rejected:checks.oversize,unsupported_lock_fails_closed:checks.unsupported,storage_denial_shown:true})+'\n');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

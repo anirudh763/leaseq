@@ -20,7 +20,8 @@ test('direct queue routes preserve isolated URL filters and legacy hash interpre
   }
   assert.equal(context.parseLocation({ pathname: '/dead-letter', search: '?state=queued', hash: '' }).params.get('state'), 'dead');
   assert.equal(context.parseLocation({ pathname: '/dashboard/', search: '', hash: '#/jobs/42' }).id, '42');
-  assert.equal(context.parseLocation({ pathname: '/', search: '', hash: '#/login' }).name, 'login');
+  assert.equal(context.parseLocation({ pathname: '/', search: '', hash: '#/login' }).name, 'landing');
+  assert.equal(context.parseLocation({ pathname: '/', search: '', hash: '#/signup' }).name, 'landing');
   assert.equal(context.parseLocation({ pathname: '/unknown', search: '', hash: '' }).name, 'notfound');
   assert.equal(context.parseLocation({ pathname: '/dashboard/', search: '', hash: '' }).name, 'landing');
 });
@@ -35,6 +36,9 @@ test('static Pages keeps its landing, hash routes and script-relative sample pat
   assert.equal(hosted.parseLocation({ pathname: '/', hash: '' }).name, 'landing');
   assert.equal(hosted.parseLocation({ pathname: '/leaseq/', hash: '#/jobs' }).name, 'jobs');
   assert.equal(vm.runInContext('SAMPLE_TEXT', hosted), 'https://example.test/leaseq/assets/sample/pride-and-prejudice-ch1.txt');
+  const index = fs.readFileSync(path.join(__dirname, '../../docs/index.html'), 'utf8');
+  assert.match(index, /href="https:\/\/github\.com\/anirudh763\/leaseq\/blob\/main\/handbook\/REFERENCE\.md">API reference<\/a>/);
+  assert.doesNotMatch(index, /href="\/openapi\.json"/);
 });
 
 test('manual token validation invalidates older anonymous reads and releases its pending guard', async () => {

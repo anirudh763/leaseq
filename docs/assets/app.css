@@ -423,3 +423,54 @@ body{font-family:var(--font)}
  .canonical-shell .pwa-status{left:232px}
 }
 @media(max-width:640px){.overview-facts{grid-template-columns:minmax(0,1fr)}.workbench-tabs a{flex:1 1 120px;justify-content:center;text-align:center}.workspace-next a{flex:1 1 100%}}
+
+/* Standalone entry. Keep workspace layout and typography independent. */
+.landing .landing-nav {
+  display: flex;
+  height: auto;
+  position: static;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 12px 28px;
+  padding: 16px clamp(16px, 5vw, 64px);
+}
+.landing .landing-nav nav {
+  justify-content: flex-start;
+  border: 0;
+  display: flex;
+  position: static;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 0;
+}
+.landing .landing-nav nav a { padding-block: 6px; text-decoration: underline; }
+.landing .landing-nav > .btn { margin-inline-start: auto; }
+.landing .landing-logo,
+.landing .hero .form-actions > a,
+.landing .landing-docs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.landing .hero, .landing > .landing-sections {
+  max-width: 1040px;
+  padding-inline: clamp(16px, 5vw, 64px);
+  text-align: left;
+}
+.landing .hero { display: block; padding-block: clamp(32px, 6vw, 72px); }
+.landing .hero h1 {
+  max-width: 23ch;
+  font-size: clamp(32px, 4vw, 54px);
+  line-height: 1.1;
+  text-wrap: wrap;
+}
+.landing .hero .form-actions { align-items: center; margin-top: 20px; }
+.landing > .landing-sections { padding-block: 20px; }
+.landing > .landing-sections h2 { font-size: 24px; margin: 0 0 8px; }
+.landing > .landing-sections ul { margin: 0; padding-inline-start: 22px; }
+.landing > .landing-sections li + li { margin-top: 5px; }
+.landing .landing-docs { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+@media (max-width: 560px) {
+  .landing .landing-nav nav { flex-basis: 100%; }
+  .landing .landing-nav > .btn { margin-inline-start: 0; }
+}

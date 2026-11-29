@@ -7,7 +7,7 @@
 const POLICY_VERSION = 'p6';
 // Bump with policy/client changes. Unlike CACHE_NAME, this compact tab signal
 // intentionally avoids a circular dependency on the assets it identifies.
-const CLIENT_RELEASE = 'r16';
+const CLIENT_RELEASE = 'r17';
 // Asset-base identity isolates same-origin mounted copies. The new stem also
 // keeps older workers' global-prefix cleanup away from these scoped caches.
 const assetBase = new URL('./', self.location.href);
@@ -30,20 +30,20 @@ const REQUIRED = [
 ];
 // Generated from the packaged files during release preparation.
 const SHA256 = Object.freeze({
-  './': 'd7cdcb73b2e6dd22d6f8982c425f83b3b4d2744bc2a8808420f2b829c7c7a693',
+  './': '38ead0cfd84ebedf11c8e4bc25e6efdc12b018b5df599fc9fc36f8378b6ec8d5',
   './manifest.webmanifest': '945090bbf5d4e6baec19e4d1b9939adcfce819fc874604eade88db746b7f8bea',
   './pages/privacy.html': 'fcf24b03133cc9c98da6865c6ea94fa8397f29c8b347e328a1f6ed247f9b4e68',
   './pages/terms.html': 'cdbc6afd001879f06a3da7dfcef3833eae0e697abbb7d5eb5cedbf8980dff87b',
   './pages/security-offline.html': '78b22dfd6180c08cd51b3ef1933af8c0a48e20ba60c43b648ccb5709a35d8dbb',
   './pages/cloud-sync.html': 'fbb11cd212911f36b7ef5fb71e8a1cf86897d00047d5d24bf91f4e2808a4d36e',
   './assets/ui.css': 'ee952cd91bc2ccdedccb46d5354064bef4971f9bfc143d339233f66c6c53b826',
-  './assets/app.css': '8f2e1203d4ed80115aa091248ceba1ed31713fd5352b8b01568c33f5273d051d',
+  './assets/app.css': '48b5495ba5ec037cf939cbc84047277eb2cd2b41ee7d788f4117638e76ea2192',
   './assets/trust.css': '8f6befaaf972d1caea2452351a2593d3c877475b9a8828ea0a57223d8ace6425',
   './assets/theme.js': '7fa908f0b4424acecda8c602ff1afbf09eba1ba410d2a2c78c1a0f74043bcb69',
   './assets/profiles.js': '979b7af49e179d9cf513cf1aeefb0d66cf271d7705f949b54e6b87b6af9c1dff',
-  './assets/platform.js': '658799d62ec05e3be6579501cc2baa870dd591a48bd4a4ca0be8ab214caaff17',
+  './assets/platform.js': '120aedbaa13e6f094ad49fb648f404b2b9659a6ffadeb3b916c8d82a0674d0a4',
   './assets/trust.js': 'bd099c20a38bdf4d6657118dd52d1184199d67f1c1aee7d2b228b7e82513b488',
-  './assets/app.js': '81ccb1cab85a27c9df95aa75af00a1f4334cba408e359178646568bab838be8d',
+  './assets/app.js': '1ab897bbc75a1f97247a9dbfce2d74b8740bae002a191ab3399f6eea91377dc4',
   './assets/simulator.js': 'd9438142d7992a6e2b90f16a13a4dcc0d6b375987f118dd532586a881fe7f3e2',
   './assets/interest.js': '6419e62966b9d7960a335249172a2a39da6d8efd7ca622c43622810d1fb7db8b',
   './assets/sync.js': '9e3aa3a04443ca4768f51283c48aa2f08d97aa0d7ea120e90c78b125a84d2308',

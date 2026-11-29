@@ -383,7 +383,7 @@ async function enterToken(page, token) {
       assert.equal(await msg.isVisible(), true, "noscript message is not visible with JavaScript off");
       assert.match(await msg.innerText(), /needs JavaScript/);
       assert.equal(await page.locator('.noscript a[href="/docs"]').count(), 0);
-      assert.equal(await page.locator('.noscript a[href$="#quick-start"]').count(), 1);
+      assert.equal(await page.locator('.noscript a[href$="#try-it"]').count(), 1);
       const spec = page.locator('.noscript a[href="/openapi.json"]');
       assert.equal(await spec.count(), 1);
       await spec.click();

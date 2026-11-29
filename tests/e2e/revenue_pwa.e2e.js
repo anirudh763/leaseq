@@ -40,6 +40,142 @@ const statusFixture=status=>http.createServer((req,res)=>{res.setHeader('Access-
 const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 const close = (server) => new Promise((resolve) => server.close(resolve));
 
+async function checkLanding(page, width, theme) {
+  const landing = page.locator('#view .landing');
+  const header = landing.locator('header');
+  const hero = landing.locator('.hero');
+  const heading = hero.getByRole('heading', { level: 1 });
+  const logo = header.getByRole('link', { name: 'LeaseQ', exact: true });
+  const headerSimulator = header.getByRole('link', { name: 'Open simulator', exact: true });
+  const simulator = hero.getByRole('link', { name: 'Open simulator', exact: true });
+  await heading.waitFor();
+
+  const links = ['Features', 'Use cases', 'How it works', 'Docs'].map((name) =>
+    header.getByRole('link', { name: new RegExp('^' + name + '$', 'i') }));
+  const sections = [];
+  for (const link of links) {
+    const href = await link.getAttribute('href');
+    assert.match(href, /^#[a-z][a-z0-9-]*$/, 'section links use native fragments');
+    sections.push(href);
+    assert.equal(await page.locator(href).isVisible(), true, `landing has a visible ${href} destination`);
+  }
+  for (const link of [logo, ...links, headerSimulator, simulator]) {
+    assert.equal(await link.evaluate(node => node.tagName), 'A', 'landing navigation uses native links');
+    assert.equal(await link.isVisible(), true, 'landing navigation is visible at every supported width');
+  }
+  const readme = hero.locator('a[href$="#try-it"]');
+  assert.equal(await readme.isVisible(), true, 'the hero links to the README quick start');
+  assert.match(await readme.getAttribute('href'), /^https:\/\/github\.com\/[^/]+\/leaseq#try-it$/i);
+  assert.equal(await headerSimulator.getAttribute('href'), await simulator.getAttribute('href'));
+  const heroText = await hero.innerText();
+  assert.match(heroText, /PostgreSQL/i);
+  assert.match(heroText, /\bjobs?\b/i);
+  assert.match(heroText, /recover/i);
+  assert.match(heroText, /\bworkers?\b/i);
+  assert.match(heroText, /crash|dies?|fail/i);
+  assert.doesNotMatch(await page.locator('body').innerText(), /\b(?:log in|sign in|sign up|create account|save to profile|other apps|portfolio)\b/i);
+  assert.equal(await page.locator('[href*=".github.io"], meta[content*=".github.io"]').count(), 0);
+  assert.equal(await landing.locator('a[href*="#/login"], a[href*="#/signup"]').count(), 0);
+  assert.equal(await page.locator('#mode-label, #banner').filter({ visible: true }).count(), 0,
+    'landing hides connection status at startup');
+  const offlineNotice = page.locator('#pwa-status-text').filter({ hasText: /^Offline\b/i });
+  assert.equal(await offlineNotice.isVisible(), false, 'landing has no offline notice on an online startup');
+  assert.equal(await heading.evaluate(node => node === document.activeElement), false,
+    'initial paint does not focus the hero heading');
+
+  const layout = await page.evaluate((ids) => {
+    const range = document.createRange();
+    const brokenNavigationWords = [];
+    for (const link of document.querySelectorAll('#view .landing header nav a')) {
+      const text = link.firstChild;
+      for (const word of text.textContent.matchAll(/\S+/g)) {
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + word[0].length);
+        if (range.getClientRects().length > 1) brokenNavigationWords.push(word[0]);
+      }
+    }
+    return {
+      width: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+      height: document.documentElement.scrollHeight,
+      brokenNavigationWords,
+      sections: ids.map(id => {
+        const section = document.querySelector(id);
+        const heading = section.querySelector('h2');
+        return {
+          id,
+          alignment: getComputedStyle(heading).textAlign,
+          items: Math.max(section.querySelectorAll('h3').length, section.querySelectorAll('li').length),
+        };
+      }),
+    };
+  }, sections);
+  assert.equal(layout.width, width);
+  assert.equal(layout.scrollWidth, width, `landing reflows at ${width}px`);
+  assert.deepEqual(layout.brokenNavigationWords, [], `navigation labels fit at ${width}px`);
+  for (const section of layout.sections) {
+    assert.match(section.alignment, /^(?:start|left)$/);
+    assert.ok(section.items <= 4, `${section.id} is compact`);
+  }
+  if (width === 1440) assert.ok(layout.height < 1800, `desktop landing is ${layout.height}px high`);
+
+  if (theme === 'light') {
+    await page.keyboard.press('Tab');
+    assert.equal(await page.getByRole('link', { name: 'Skip to content' })
+      .evaluate(node => node === document.activeElement), true, 'skip link receives first keyboard focus');
+    const focusIndicators = [];
+    for (let stop = 0; stop < 12; stop++) {
+      await page.keyboard.press('Tab');
+      const focus = await page.evaluate(() => {
+        const node = document.activeElement;
+        const style = getComputedStyle(node);
+        return {
+          label: (node.textContent || '').trim(),
+          outline: parseFloat(style.outlineWidth) > 0 && style.outlineStyle !== 'none' && style.outlineColor !== 'rgba(0, 0, 0, 0)',
+          shadow: style.boxShadow !== 'none',
+        };
+      });
+      focusIndicators.push(focus);
+      if (focus.label.toLowerCase() === 'features') break;
+    }
+    const focused = focusIndicators.at(-1);
+    assert.equal(focused.label.toLowerCase(), 'features', JSON.stringify(focusIndicators));
+    assert.ok(focused.outline || focused.shadow, 'the focused section link has a visible focus treatment');
+    for (const [index, section] of sections.entries()) {
+      if (index === 0) await page.keyboard.press('Enter');
+      else await links[index].click();
+      await page.waitForURL(url => url.hash === section);
+      await page.waitForFunction(id => {
+        const heading = document.querySelector(`${id} h2`);
+        const box = heading.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + Math.min(20, box.width / 2), box.y + box.height / 2);
+        const scrolls = document.documentElement.scrollHeight > innerHeight;
+        return (!scrolls || scrollY > 0) && heading.contains(hit);
+      }, section, { timeout: 4000 });
+      assert.equal(await heading.isVisible(), true, 'native fragment navigation stays on the landing');
+      await page.goBack();
+      await page.waitForURL(url => !url.hash || url.hash === '#/');
+      assert.equal(await heading.isVisible(), true, 'Back returns from the section to the landing');
+    }
+  }
+  if (width === 1440 && theme === 'light') await simulator.press('Enter');
+  else if (width < 640) await headerSimulator.click();
+  else await simulator.click();
+  await page.waitForURL(url => {
+    const [route, query] = url.hash.split('?');
+    const params = new URLSearchParams(query);
+    return route === '#/app' && params.get('mode') === 'simulator' && params.get('run') === '1';
+  });
+  await page.getByRole('heading', { name: 'Browser Simulator', exact: true }).waitFor();
+  await page.locator('#simulator-status').getByText(/done; attempt 2 of 3/).waitFor();
+  await page.locator('#simulator-state').getByText('5 words, 2 lines', { exact: true }).waitFor();
+  const history = page.locator('#simulator-events');
+  assert.match(await history.textContent(), /lease expired/i);
+  assert.match(await history.textContent(), /worker-b takes over expired work from worker-a/i);
+  assert.match(await history.textContent(), /completion from worker-a.*rejected/i);
+  return layout;
+}
+
 (async () => {
   fs.mkdirSync(evidence, { recursive:true });
   const staticPort = await listen(staticServer);
@@ -62,31 +198,24 @@ const close = (server) => new Promise((resolve) => server.close(resolve));
     page.on('console', (m) => { if (m.type() === 'error' && !(expectedLiveFailure && /Failed to load resource: net::ERR_CONNECTION_REFUSED/.test(m.text()))) errors.push(`console: ${m.text()}`); });
     page.on('requestfailed', (req) => { if (!(expectedLiveFailure && req.url().startsWith(`http://127.0.0.1:${unavailablePort}/`))) errors.push(`requestfailed: ${req.method()} ${req.url()} ${req.failure()?.errorText||''}`); });
     page.on('request', (req) => { if (/\/(?:healthz|jobs)(?:\/|\?|$)/.test(new URL(req.url()).pathname + new URL(req.url()).search)) report.apiRequests.push(req.url()); });
-    for (const [width,height] of (process.env.LEASEQ_QUICK?[[1440,900]]:[[1440,900],[390,844],[412,915],[375,812]])) {
+    for (const [width,height] of (process.env.LEASEQ_QUICK?[[1440,900]]:[[1440,900],[390,844],[412,915],[375,812],[320,720],[768,1024]])) {
       for (const theme of (process.env.LEASEQ_QUICK?['light']:['light','dark'])) {
         await page.setViewportSize({ width,height });
-        await page.goto(base + '#/', { waitUntil:'networkidle' });
+        const response = await page.goto(base, { waitUntil: 'networkidle' });
+        if (!response) await page.reload({ waitUntil: 'networkidle' });
         await page.evaluate((themeName) => { localStorage.setItem('leaseq:theme:v1',themeName);document.documentElement.setAttribute('data-theme',themeName); },theme);
-        await page.waitForSelector('#run-lease-simulation');
-        assert.equal(await page.locator('#mode-label').isVisible(), false, 'public landing hides backend status chrome');
-        await page.getByRole('link', { name:'Create account' }).first().waitFor();
-        await page.getByRole('link', { name:'Launch Workspace' }).first().waitFor();
+        await page.locator('#view .landing h1').waitFor();
         const landingShot=path.join(evidence,`revenue-landing-${width}-${theme}.png`);await page.screenshot({path:landingShot});await page.screenshot({path:landingShot.replace('.png','-full.png'),fullPage:true});
         await page.evaluate(axeSource);
         const landingAxe = await page.evaluate(async () => { const r=await axe.run(); const full=x=>x.map(v=>({id:v.id,impact:v.impact,description:v.description,help:v.help,nodes:v.nodes.map(n=>({target:n.target,html:n.html,summary:n.failureSummary,any:n.any.map(c=>c.message),all:n.all.map(c=>c.message),none:n.none.map(c=>c.message)}))})); return {violations:full(r.violations),incomplete:full(r.incomplete)}; });
         report.axe.push({route:'landing',width,height,theme,...landingAxe});
-        assert.equal(landingAxe.violations.filter(v=>['critical','serious'].includes(v.impact)).length,0,JSON.stringify(landingAxe.violations));
-        await page.locator('#hero-sim-text').fill('alpha beta\ngamma');
-        await page.getByRole('button',{name:'Run recovery simulation'}).click();
-        await page.getByText(/3 words and 2 lines/).waitFor();
-        await page.getByRole('link',{name:'Continue in Browser Simulator'}).click();
-        await page.waitForURL(/#\/app\?mode=simulator$/,{timeout:10000});
-        await page.waitForSelector('#simulator-title',{timeout:10000}).catch(async()=>{const d=await page.evaluate(()=>({hash:location.hash,route:app.route,routeKey:app.routeKey,viewState:app.view,view:document.getElementById('view')?.innerText,mode:document.getElementById('mode-label')?.textContent}));await page.screenshot({path:path.join(evidence,`revenue-route-failure-${width}-${theme}.png`),fullPage:true});throw new Error(`Simulator route did not render: ${JSON.stringify({d,errors})}`);});
-        await page.getByRole('heading',{name:'Browser Simulator'}).waitFor();
+        assert.deepEqual(landingAxe.violations, [], `landing axe at ${width}px ${theme}`);
+        const landing = await checkLanding(page, width, theme);
         const simulatorShot=path.join(evidence,`revenue-simulator-${width}-${theme}.png`);await page.screenshot({path:simulatorShot});await page.screenshot({path:simulatorShot.replace('.png','-full.png'),fullPage:true});
         const simAxe = await page.evaluate(async () => { const r=await axe.run(); const full=x=>x.map(v=>({id:v.id,impact:v.impact,description:v.description,help:v.help,nodes:v.nodes.map(n=>({target:n.target,html:n.html,summary:n.failureSummary,any:n.any.map(c=>c.message),all:n.all.map(c=>c.message),none:n.none.map(c=>c.message)}))})); return {violations:full(r.violations),incomplete:full(r.incomplete)}; });
         report.axe.push({route:'simulator',width,height,theme,...simAxe});
         assert.equal(simAxe.violations.filter(v=>['critical','serious'].includes(v.impact)).length,0,JSON.stringify(simAxe.violations));
+        await page.getByLabel('Sample word-count job text').fill('alpha beta\ngamma');
         await page.locator('#simulator-reset').click();
         await page.waitForFunction(() => document.querySelector('#simulator-status')?.textContent === 'No simulated job has been enqueued.');
         const historySummary = page.getByText('Session event history', { exact: true });
@@ -121,13 +250,21 @@ const close = (server) => new Promise((resolve) => server.close(resolve));
         report.axe.push({route:'settings',width,height,theme,...settingsAxe});
         assert.equal(settingsAxe.violations.filter(v=>['critical','serious'].includes(v.impact)).length,0,JSON.stringify(settingsAxe.violations));
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth),false,`Settings overflow ${width}/${theme}`);
-        report.viewports.push({width,height,theme,overflow:false, simulator:'complete + fenced stale rejection',settingsOverflow:false});
+        report.viewports.push({width,height,theme,landing,overflow:false, simulator:'one-click recovery + manual steps + fenced stale rejection',settingsOverflow:false});
       }
     }
     assert.deepEqual(report.apiRequests, [], 'Browser Simulator must make no queue API calls.');
 
+    for (const hash of ['#/login', '#/signup']) {
+      await page.goto(base + hash, { waitUntil: 'networkidle' });
+      await page.waitForURL(url => !url.hash || url.hash === '#/');
+      await page.locator('#view .landing h1').waitFor();
+      assert.equal(await page.locator('#profile-form').count(), 0, `${hash} resolves to the landing without an auth form`);
+    }
+    report.legacyAuthLinks = 2;
+
     // Deliberate no-endpoint behavior: no registration request, local draft only.
-    await page.goto(base + '#/', {waitUntil:'networkidle'});
+    await page.goto(base + '#/app/connection', {waitUntil:'networkidle'});
     await page.getByRole('button',{name:'Express interest'}).click();
     await page.locator('#interest-email').fill('operator@example.test');
     await page.locator('#interest-size').selectOption({label:'2–5'});
@@ -144,7 +281,7 @@ const close = (server) => new Promise((resolve) => server.close(resolve));
     const interestContext=await browser.newContext();const interestPage=await interestContext.newPage();
     interestPage.on('pageerror',(e)=>errors.push(String(e)));
     interestPage.on('requestfailed',(r)=>errors.push(`requestfailed: ${r.method()} ${r.url()} ${r.failure()?.errorText||''}`));
-    await interestPage.goto(base + '?interest-test#/',{waitUntil:'networkidle'});
+    await interestPage.goto(base + '?interest-test#/app/connection',{waitUntil:'networkidle'});
     await interestPage.getByRole('button',{name:'Express interest'}).click();
     await interestPage.locator('#interest-email').fill('receiver@example.test');
     await interestPage.locator('#interest-size').selectOption({label:'2–5'});
@@ -163,8 +300,9 @@ const close = (server) => new Promise((resolve) => server.close(resolve));
     const readiness=await page.evaluate(async()=>await window.LeaseQPlatform.checkOfflineReadiness());
     assert.equal(readiness.ready,true,JSON.stringify(readiness));
     await context.setOffline(true);
+    await page.goto(base + '#/app?mode=simulator', { waitUntil: 'domcontentloaded' });
     await page.reload({waitUntil:'domcontentloaded'});
-    await page.getByRole('heading',{name:'Browser Simulator'}).waitFor().catch(async()=>{ await page.goto(base+'#/app?mode=simulator'); await page.getByRole('heading',{name:'Browser Simulator'}).waitFor(); });
+    await page.getByRole('heading',{name:'Browser Simulator'}).waitFor();
     await page.getByRole('button',{name:'Run complete recovery sequence'}).click();
     await page.locator('#simulator-state').getByText('5 words, 2 lines',{exact:true}).waitFor();
     report.pwa={manifest:true,workerControlled:true,allPinnedAssetsReady:true,offlineSimulator:'usable from cache'};
@@ -205,7 +343,10 @@ const close = (server) => new Promise((resolve) => server.close(resolve));
 
     // Feedback copy failure must leave a reviewable local draft and send no
     // issue or telemetry request.
-    await context.setOffline(false);await page.locator('#pwa-status-close').click().catch(()=>{});await page.goto(base+'#/',{waitUntil:'networkidle'});
+    await context.setOffline(false);
+    const dismissStatus = page.locator('#pwa-status-close');
+    if (await dismissStatus.isVisible()) await dismissStatus.click();
+    await page.goto(base+'#/app/connection',{waitUntil:'networkidle'});
     await page.getByRole('button',{name:'Send feedback'}).click();await page.locator('#feedback-dialog').waitFor();
     await page.locator('#feedback-description-input').fill('PWA copy fallback check');await page.locator('#feedback-steps-input').fill('Open the local feedback dialog.');
     await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw new Error('clipboard denied');}}}));
