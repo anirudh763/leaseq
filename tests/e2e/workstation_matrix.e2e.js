@@ -11,9 +11,9 @@ fs.mkdirSync(OUT, { recursive: true });
 const axeSource = fs.readFileSync(AXE_PATH, "utf8");
 
 const routes = [
-  ["root", "#/", "Know what your queue is doing."],
-  ["signup", "#/signup", "Create a local profile"],
-  ["login", "#/login", "Log in to this browser"],
+  ["root", "#/", null],
+  ["profile-create", "#/app/connection?profile=create", "Settings"],
+  ["profile-open", "#/app/connection?profile=open", "Settings"],
   ["app", "#/app", "Jobs"],
   ["app-detail", `#/app/jobs/${JOB}`, `Job ${JOB}`],
   ["jobs", "#/jobs", "Jobs"],
@@ -61,7 +61,15 @@ const results = [];
         for (const [key, hash, heading] of routes) {
           await page.evaluate((value) => { location.hash = value; }, hash);
           await page.waitForTimeout(100);
-          await page.getByRole("heading", { level: 1, name: heading, exact: true }).waitFor();
+          if (key === "root") await page.locator("#view .landing h1").waitFor();
+          else await page.getByRole("heading", { level: 1, name: heading, exact: true }).waitFor();
+          if (key === "profile-create" || key === "profile-open") {
+            const form = page.locator("#profile-form");
+            await form.getByLabel("Email", { exact: true }).waitFor();
+            const password = form.getByLabel("Password", { exact: true });
+            assert.equal(await password.getAttribute("autocomplete"),
+              key === "profile-create" ? "new-password" : "current-password");
+          }
           if (key === "detail") await page.locator("#result").filter({ hasText: '"words": 5' }).waitFor();
           if (key === "missing-job") await page.getByRole("heading", { level: 2, name: "No job 9223372036854775806 in this queue" }).waitFor();
           if (key === "operations") await page.getByRole("heading", { level: 2, name: "Schedules" }).waitFor();

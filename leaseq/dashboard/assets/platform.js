@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const SHELL_BUILD = 'r16';
+  const SHELL_BUILD = 'r17';
   const script = document.currentScript;
   const appRoot = new URL('../', script?.src || location.href);
   const swUrl = new URL('sw.js', appRoot);
@@ -230,14 +230,7 @@
       const wasControlled = hasController;
       hasController = !!navigator.serviceWorker.controller;
       if (wasControlled && hasController) window.location.reload();
-      else { announceClientReady(); checkOfflineReadiness().then((result) => {
-        let seen = true;
-        try { seen = sessionStorage.getItem('leaseq:pwa:v1:ready-notice') === '1'; } catch { /* private browsing can deny session storage */ }
-        if (result.ready && !seen) {
-          try { sessionStorage.setItem('leaseq:pwa:v1:ready-notice', '1'); } catch { /* the status remains available for this session */ }
-          setStatus('Offline shell ready for this browser session. Real queue actions still need the authorized server.');
-        }
-      }); }
+      else announceClientReady();
     });
     navigator.serviceWorker.addEventListener('message', async (event) => {
       if (event.data?.type === 'LEASEQ_GET_BUILD') { event.ports[0]?.postMessage({ build: SHELL_BUILD }); return; }

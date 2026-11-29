@@ -33,8 +33,6 @@ const NO_COUNT = "–";       // shown until the server has answered: never a gu
 const ASSET_ROOT = new URL(".", document.currentScript?.src || new URL("assets/app.js", location.href));
 const SAMPLE_TEXT = new URL("sample/pride-and-prejudice-ch1.txt", ASSET_ROOT).href;
 const DEFAULT_SIM_TEXT = "audit one two\nthree four";
-const SUITE_LINKS = [["FlightSeal · HashWing","https://anirudh763.github.io/flightseal/console/"],["Mavframe","https://anirudh763.github.io/mavframe/"],["CueReport","https://anirudh763.github.io/talkback-triage-pilot/"],["Issue Warehouse","https://anirudh763.github.io/a11y-issue-warehouse/"],["LeaseQ","https://anirudh763.github.io/leaseq/"],["Portfolio","https://anirudh763.github.io/portfolio/"]];
-function suiteNavigation(label="Connected tools") { return el("details",{class:"suite-menu"},el("summary",{},"Other apps"),el("nav",{"aria-label":label},...SUITE_LINKS.map(([name,href])=>el("a",{href,...(name==="LeaseQ"?{"aria-current":"page"}:{}),text:name})))); }
 function initialApiOrigin() {
   try {
     const saved = localStorage.getItem("leaseq:api-origin:v1");
@@ -73,9 +71,6 @@ const app = {
   profileSaveTimer: null,
   profileSaveGeneration: 0,
   profileAuthGeneration: 0,
-  showcaseTimer: null,
-  showcaseIndex: 0,
-  showcasePaused: false,
   demo: false,
   authGen: 0,          // bumped whenever job data must be dropped; older responses are ignored
   conn: "unknown",     // unknown | token | public | needs-token | offline
@@ -325,7 +320,7 @@ function changeMode(mode) {
   if (mode === "simulator") {
     app.demo = false;
     stopPolling();
-    if (app.route.name === "landing" || app.route.name === "signup" || app.route.name === "login") window.location.hash = "#/app?mode=simulator";
+    if (app.route.name === "landing") window.location.hash = "#/app?mode=simulator";
     else if (app.routeKey !== "#/app?mode=simulator") window.location.hash = "#/app?mode=simulator";
     syncModeChrome();
   } else {
@@ -396,6 +391,7 @@ function hideBanner() {
 /* ---------- routing ---------- */
 
 const PRODUCT_PATHS = { '/': ['overview', 'overview'], '/overview': ['overview', 'overview'], '/workbench': ['jobs', 'workbench'], '/reports': ['reports', 'reports'], '/settings': ['connection', 'settings'], '/leases': ['operations', 'leases'], '/dead-letter': ['jobs', 'dead-letter'], '/system': ['system', 'system'] };
+const LANDING_SECTIONS = new Set(['features', 'use-cases', 'how', 'docs']);
 const WORKBENCH_TOOLS = new Set(['demo', 'jobs', 'leases', 'new', 'dead-letter']);
 function canonicalRoute(path, params) {
   const page = path === '/' ? 'overview' : path.slice(1);
@@ -426,9 +422,7 @@ function parseHash(hash) {
     const canonical = canonicalRoute(path, p);
     if (canonical) return canonical;
   }
-  if (path === "/" || path === "") return { name: "landing", id: null, params: p };
-  if (path === "/signup") return { name: "signup", id: null, params: p };
-  if (path === "/login") return { name: "login", id: null, params: p };
+  if (path === "/" || path === "" || path === "/login" || path === "/signup" || LANDING_SECTIONS.has(path)) return { name: "landing", id: null, params: p };
   if (path === "/app" || path === "/app/jobs") return { name: "jobs", id: null, params: p };
   if (path === "/app/submit") return { name: "submit", id: null, params: p };
   if (path === "/app/operations") return { name: "operations", id: null, params: p };
@@ -483,9 +477,10 @@ function readFilters(params) {
 }
 
 function onLocationChange() {
+  if (/^#\/(?:login|signup)(?:[/?]|$)/.test(location.hash)) history.replaceState(null, '', '#/');
   const key = window.location.hash || (productLocation() ? window.location.pathname + window.location.search : '#/');
   if (key === "#main") { $("main").focus({ preventScroll: true }); return; }
-  if (key.startsWith("#") && !key.startsWith("#/")) { const target = document.getElementById(key.slice(1)); if (target) { target.scrollIntoView(); return; } }
+  if (key.startsWith("#") && !key.startsWith("#/")) { const target = document.getElementById(key.slice(1)); if (target) { target.scrollIntoView(); if (LANDING_SECTIONS.has(key.slice(1))) target.querySelector("h2").focus({preventScroll:true}); return; } }
   if (key === app.routeKey) return;
   const prev = app.route;
   app.routeKey = key;
@@ -499,7 +494,12 @@ function onLocationChange() {
   else if (!app.modeUserChoice && app.apiAvailability === "unavailable") app.mode = "simulator";
   syncModeChrome();
   app.profileAuthGeneration += 1;
-  if (["landing","signup","login"].includes(app.route.name) || app.demo) stopPolling();
+  if (app.route.name === "jobs" && requestedMode === "simulator" && app.route.params.get("run") === "1") {
+    app.simulator = LeaseQSimulator.runRecovery(DEFAULT_SIM_TEXT);
+    app.simulation = LeaseQSimulator.persistable(app.simulator);
+    try { sessionStorage.setItem("leaseq:guest-simulation:v1", JSON.stringify(app.simulation)); } catch { /* The running simulator keeps the result in memory. */ }
+  }
+  if (app.route.name === "landing" || app.demo) stopPolling();
   else if (!document.hidden) startPolling();
   if (app.route.name === "jobs") {
     readFilters(app.route.params);
@@ -509,7 +509,8 @@ function onLocationChange() {
   const sheet = $("menu-sheet");
   if (sheet.open) sheet.close("navigate");
   const sameScreen = prev.name === app.route.name && prev.id === app.route.id && prev.page === app.route.page && app.view;
-  renderView(!sameScreen);
+  renderView(!sameScreen && (app.route.name !== "landing" || !!app.view));
+  if (LANDING_SECTIONS.has(key.slice(1))) document.getElementById(key.slice(1))?.scrollIntoView();
   pollNow();
 }
 
@@ -529,7 +530,7 @@ function pushJobsFilters() {
   pollNow();
 }
 
-const TITLES = { landing: "LeaseQ", signup: "Create local profile", login: "Log in", jobs: "Jobs", submit: "New job", operations: "Workers", connection: "Settings", notfound: "Not found", invalidid: "Invalid job ID" };
+const TITLES = { landing: "LeaseQ", jobs: "Jobs", submit: "New job", operations: "Workers", connection: "Settings", notfound: "Not found", invalidid: "Invalid job ID" };
 
 function screenTitle() {
   if (app.route.canonical) return { overview: 'Overview', workbench: 'Workbench', reports: 'Reports', settings: 'Settings' }[app.route.canonical];
@@ -547,7 +548,7 @@ function focusH1() {
 
 function renderChrome() {
   const title = screenTitle();
-  const inPublic = ["landing","signup","login"].includes(app.route.name);
+  const inPublic = app.route.name === "landing";
   document.body.classList.toggle('canonical-shell', !inPublic);
   const right = $("account-session");
   right.replaceChildren(el("span", { class: "profile-badge", text: app.profile ? `Local profile: ${app.profile.email}` : app.demo ? "Synthetic demo session" : "No local profile" }));
@@ -604,9 +605,9 @@ function reconcileChildren(parent, nextNodes) {
 function renderView(moveFocus) {
   renderChrome();
   const view = $("view");
-  document.querySelector(".shell").classList.toggle("public-page", ["landing","signup","login"].includes(app.route.name));
-  const simulatorRoute = app.mode === "simulator" && !["landing","signup","login","connection","system","notfound","invalidid"].includes(app.route.name);
-  const build = { overview: viewOverview, reports: viewReports, landing: viewLanding, signup: viewAuth, login: viewAuth, jobs: simulatorRoute || app.demo ? viewDemo : viewJobs, job: simulatorRoute ? viewDemo : viewJob, submit: simulatorRoute ? viewDemo : viewSubmit, operations: simulatorRoute ? viewDemo : viewOperations, connection: viewConnection, system: viewSystem,
+  document.querySelector(".shell").classList.toggle("public-page", app.route.name === "landing");
+  const simulatorRoute = app.mode === "simulator" && !["landing","connection","system","notfound","invalidid"].includes(app.route.name);
+  const build = { overview: viewOverview, reports: viewReports, landing: viewLanding, jobs: simulatorRoute || app.demo ? viewDemo : viewJobs, job: simulatorRoute ? viewDemo : viewJob, submit: simulatorRoute ? viewDemo : viewSubmit, operations: simulatorRoute ? viewDemo : viewOperations, connection: viewConnection, system: viewSystem,
                   notfound: viewNotFound, invalidid: viewInvalidId }[app.route.name];
   const demo = demoWorkspace();
   const content = demo ? app.localDemo ? viewLocalPostgresDemo() : [h1(screenTitle()), el('p', { id: 'demo-unavailable', role: 'status', text: app.apiAvailability === 'unknown' ? 'Checking availability of the isolated PostgreSQL demo…' : 'The isolated PostgreSQL demo is unavailable here. Connect to an authorized API in Settings, or use the browser simulator.' }), el('a', { href: '#/app?mode=simulator', text: 'Open browser simulator' })] : build();
@@ -623,7 +624,10 @@ function renderView(moveFocus) {
   if (app.route.name === "submit") renderSubmitResult();
   if (app.route.name === "operations") renderOperations();
   if (app.route.name === 'system') renderSystem();
-  if (["landing","signup","login"].includes(app.route.name)) initLandingControls();
+  if (app.route.name === "connection") {
+    view.append(viewLocalProfile(), el("button", { type:"button", class:"btn", "data-open-team-interest":"", text:"Express interest" }));
+    initLocalProfile();
+  }
   if (moveFocus) {
     window.scrollTo(0, 0);
     focusH1();
@@ -725,35 +729,30 @@ async function refreshReports() {
 }
 
 function viewLanding() {
-  const menu = (key,label,columns) => el("div",{class:"mega-wrap","data-mega":key},
-    el("button",{type:"button",class:"mega-trigger",id:`mega-${key}`,"data-mega-button":key,"aria-expanded":"false","aria-controls":`panel-${key}`,text:label}),
-    el("div",{class:"mega-panel",id:`panel-${key}`,hidden:true},...columns.map(([title,desc,href])=>el("a",{class:"mega-item",href},el("strong",{text:title}),el("span",{text:desc})))));
-  const slides = [
-    ["Queue lanes","Sample states, labeled as illustrative fixtures.","Queued: 3 | Running: 1 | Retrying: 1 | Done: 8"],
-    ["Job chronology","A sample lease timeline, with attempts distinct from logged events.","Created, claimed, lease expired, retried"],
-    ["Owned submission","A synthetic word-count example, not sent to a production queue.","Input: audit one two / three four. Result: 5 words, 2 lines."],
-    ["Recovery review","Review the scope and outcome before acting in a connected workspace.","Selected 1 job. Confirm action. Inspect the result."]
-  ];
-  const slideNodes=slides.map(([title,desc,example],i)=>el("section",{class:"showcase-slide",id:`showcase-slide-${i}`,role:"group","aria-roledescription":"slide","aria-label":`${i+1} of ${slides.length}: ${title}`,hidden:i!==0},el("h2",{text:title}),el("p",{text:desc}),el("pre",{class:"showcase-example",text:example})));
-  const showcase=el("section",{class:"preview showcase",id:"showcase","aria-label":"Product examples"},el("p",{class:"hint",text:"Illustrative fixtures. No live service activity."}),el("div",{id:"showcase-slides"},...slideNodes),el("div",{class:"showcase-controls",role:"group","aria-label":"Product example controls"},...slides.map(([title],i)=>{const b=el("button",{type:"button",class:"showcase-tab","data-showcase-index":String(i),"aria-pressed":i===0?"true":"false",text:title});return b;}),el("button",{type:"button",id:"showcase-pause",class:"btn",text:"Pause examples"})));
-  const featureContent = [
-    ["Queue and attempts","Inspect current state, attempts and the reason work is waiting.","#/app"],
-    ["Job details","Review lease chronology, payload and result with polling controls.","#/app/jobs"],
-    ["Submit work","Use the existing API to submit a job when you explicitly connect.","#/app/submit"],
-    ["Workers and schedules","See actual observations and schedule definitions from your service.","#/app/operations"]
-  ];
-  const useContent = [["On-call operations","Understand a waiting or retried job before taking action.","#/app"],["Worker development","Inspect handler output and retry behavior against your API.","#/app/operations"],["Local evaluation","Try a synthetic workspace without using queue data.","#/app?demo=1"]];
-  const howContent = [["Connect","Enter a server-issued API token in Settings; local profiles do not provide one.","#/app/connection"],["Inspect","Read live API state and event history.","#/app"],["Recover","Use protected actions, then verify the server response.","#/app"]];
-  const productNav=el("nav",{"aria-label":"Product"},menu("features","Features",featureContent),menu("usecases","Use Cases",useContent),menu("how","How it works",howContent),el("a",{href:"#/app/connection",text:"Docs"}),suiteNavigation());
-  const mobilePanel=el("div",{class:"mobile-panel",id:"mobile-panel",hidden:true},el("a",{href:"#features",text:"Features"}),el("a",{href:"#use-cases",text:"Use Cases"}),el("a",{href:"#how",text:"How it works"}),el("a",{href:"#/app/connection",text:"Docs and API"}),el("a",{href:"#/signup",text:"Create account"}),el("a",{href:"#/app?mode=simulator",text:"Try Browser Simulator"}),...SUITE_LINKS.map(([name,href])=>el("a",{href,text:name})));
-  const mobileButton=el("button",{type:"button",class:"mobile-nav-trigger",id:"mobile-nav-trigger","aria-expanded":"false","aria-controls":"mobile-panel",text:"Menu"});
-  const landingActions = [el("a",{href:"#/login",text:"Log in"}),el("a",{class:"btn",href:"#/signup",text:"Create account"}),el("a",{class:"btn primary",href:"#/app",text:"Launch Workspace"})];
-  if (app.profile) landingActions.unshift(el("span",{class:"profile-badge",text:`Saved on this browser: ${app.profile.email}`}),el("button",{class:"btn",type:"button",id:"landing-profile-logout",text:"Log out"}));
-  const header=el("header",{class:"landing-nav"},el("a",{class:"landing-logo",href:"#/",text:"LeaseQ"}),productNav,el("div",{class:"landing-actions"},...landingActions),mobileButton,mobilePanel);
-  const heroText=el("textarea",{id:"hero-sim-text",maxlength:String(LeaseQSimulator.maxText),"aria-label":"Text for the local word-count example"});heroText.value=app.simulator?.text||DEFAULT_SIM_TEXT;
-  const heroTask=el("section",{class:"hero-simulation panel",id:"hero-simulation","aria-labelledby":"hero-simulation-title"},el("p",{class:"eyebrow",text:"LOCAL SIMULATION — NO POSTGRESQL WORKER"}),el("h2",{id:"hero-simulation-title",text:"See a worker lease recover"}),el("p",{class:"hint",text:"Try a bounded word-count job. Nothing is sent to the Live API."}),el("label",{for:"hero-sim-text",text:"Sample job text (maximum 10,000 characters)"}),heroText,el("button",{type:"button",class:"btn primary",id:"run-lease-simulation",text:"Run recovery simulation"}),el("div",{id:"lease-simulation-output","aria-live":"polite"}),el("a",{href:"#/app?mode=simulator",class:"btn",id:"continue-simulation",hidden:true,text:"Continue in Browser Simulator"}));
-  const hero=el("div",{class:"hero"},el("div",{},el("p",{class:"eyebrow",text:"Queue operations"}),h1("Know what your queue is doing."),el("p",{class:"hero-copy",text:"Inspect jobs, understand why they wait, and recover them with the evidence in view."}),el("div",{class:"form-actions"},el("a",{class:"btn primary",href:"#/app",text:"Launch Workspace"}),el("a",{class:"btn",href:"#/signup",text:"Save to profile"})),el("p",{class:"hint",text:"Free tools for everyone. Profiles save convenience settings on this browser; they do not connect to the API."}),el("a",{class:"hero-docs",href:"#/app/connection",text:"Read the API guide"})),el("div",{class:"hero-product-preview"},heroTask,showcase));
-  return [el("section",{class:"landing"},header,hero,el("section",{id:"features",class:"landing-sections"},el("h2",{text:"Operational evidence, close to the work."}),el("div",{class:"feature-grid"},...featureContent.map(([a,b])=>el("article",{},el("h3",{text:a}),el("p",{text:b}))))),el("section",{id:"use-cases",class:"landing-sections"},el("h2",{text:"For the person on call and the person building the worker."}),el("p",{text:"Inspect delayed work, confirm the current lease, and make a deliberate recovery decision."})),el("section",{id:"how",class:"landing-sections"},el("h2",{text:"Connect. Inspect. Act with context."}),el("ol",{},...howContent.map(([x])=>el("li",{text:x})))),el("section",{class:"landing-sections early-access"},el("h2",{text:"Team and cloud early access"}),el("p",{text:"Current features remain free. Share interest in possible future hosted collaboration; no hosted service is available now."}),el("button",{type:"button",class:"btn",text:"Express interest","data-open-team-interest":""})),el("footer",{class:"landing-footer trust-links","aria-label":"Trust and feedback"},el("a",{href:new URL('../pages/privacy.html', ASSET_ROOT).href,text:"Privacy"}),el("a",{href:new URL('../pages/terms.html', ASSET_ROOT).href,text:"Terms"}),el("a",{href:new URL('../pages/security-offline.html', ASSET_ROOT).href,text:"Security & offline"}),el("button",{type:"button",class:"btn",text:"Send feedback","data-feedback-open":""})) )];
+  const simulator = "#/app?mode=simulator&run=1";
+  const repo = "https://github.com/anirudh763/leaseq";
+  const openSimulator = () => el("a", { class:"btn primary", href:simulator, text:"Open simulator" });
+  const links = [["features","Features"],["use-cases","Use cases"],["how","How it works"],["docs","Docs"]];
+  const header = el("header", { class:"landing-nav" },
+    el("a", { class:"landing-logo", href:"#/", text:"LeaseQ" }),
+    el("nav", { "aria-label":"Product" }, ...links.map(([id,label]) => el("a", { href:"#" + id, text:label }))),
+    openSimulator());
+  const hero = el("section", { class:"hero" },
+    h1("A PostgreSQL job queue that recovers jobs when a worker dies."),
+    el("p", { class:"hint", text:"Browser simulation · virtual workers and time" }),
+    el("div", { class:"form-actions" }, openSimulator(), el("a", {
+      href:repo + "#try-it", text:"Run the real stack locally"
+    })));
+  const section = ([id,label], body) => el("section", { id, class:"landing-sections" },
+    el("h2", { tabindex:"-1", text:label }), body);
+  const items = (texts) => el("ul", null, ...texts.map(text => el("li", { text })));
+  return [el("section", { class:"landing" }, header, hero,
+    section(links[0], items(["Schedule jobs and retry failed attempts.","Track lease ownership and job history.","Inspect and replay dead-letter jobs."])),
+    section(links[1], items(["Diagnose a stalled background job.","Test a worker’s recovery path.","Inspect a retry before replaying a job."])),
+    section(links[2], items(["A worker claims a job with a lease token.","After expiry, another worker can claim it.","The queue rejects completion with the old token."])),
+    section(links[3], el("div", { class:"landing-docs" },
+      el("a", { href:repo + "/tree/main/handbook", text:"Read the handbook" }),
+      el("a", { href:repo + "#try-it", text:"Docker Compose quick start" }))))];
 }
 
 function simulatorControls() {
@@ -885,77 +884,36 @@ function viewDemo() {
   return [section];
 }
 
-function viewAuth() {
-  const signup = app.route.name === "signup";
+function viewLocalProfile() {
+  const mode = app.route.params.get("profile");
+  const signup = mode === "create";
+  const heading = el("h2", { id:"local-profile-title", text:"Local profile" });
+  const settings = app.route.canonical === "settings" ? "/settings" : "#/app/connection";
+  const links = el("div", { class:"form-actions" },
+    el("a", { class:"btn", href:settings + "?profile=open", text:"Open local profile" }),
+    el("a", { class:"btn", href:settings + "?profile=create", text:"Create local profile" }));
+  if (!signup && mode !== "open") return el("section", { class:"panel pad", "aria-labelledby":"local-profile-title" }, heading, links);
   let pendingSimulation = null;
   try { const raw=sessionStorage.getItem("leaseq:guest-simulation:v1");if(raw&&new TextEncoder().encode(raw).byteLength<=16000){const candidate=JSON.parse(raw);if(candidate&&Array.isArray(candidate.events)&&candidate.events.length<=40)pendingSimulation=candidate;} } catch { /* the current browser session remains usable without task restoration */ }
-  const form = el("form", { class:"local-auth", id:"profile-form" }, el("nav",{class:"auth-actions","aria-label":"Account and workspace"},el("a",{href:"#/login",text:"Log in"}),el("a",{href:"#/signup",text:"Create account"}),el("a",{class:"btn primary",href:"#/app",text:"Launch Workspace"}),app.profile?el("span",{class:"profile-badge",text:`Saved on this browser: ${app.profile.email}`}):null,app.profile?el("button",{type:"button",class:"btn",id:"auth-profile-logout",text:"Log out"}):null),el("h1", { tabindex:"-1", text:signup?"Create a local profile":"Log in to this browser" }),
+  const form = el("form", { class:"local-auth", id:"profile-form" },
     el("p", { class:"hint", text:"Saved on this browser. Email is not verified; there is no password reset or cloud sync." }),
     el("label", { for:"profile-email", text:"Email" }), el("input", { id:"profile-email", class:"input", type:"email", autocomplete:"email", required:true, maxlength:"254" }),
     el("label", { for:"profile-password", text:"Password" }), el("input", { id:"profile-password", class:"input", type:"password", autocomplete:signup?"new-password":"current-password", required:true, minlength:"10", maxlength:"1024" }),
     el("button", { type:"button", class:"btn", id:"password-toggle", text:"Show password" }),
     el("p", { class:"hint", text:"Password verifies this local profile; it does not encrypt saved work or authorize API requests." }),
-    pendingSimulation ? el("fieldset",{class:"pending-import"},el("legend",{text:"Unsaved guest example"}),el("p",{text:"This tab has a completed lease recovery simulation. It remains available in this session unless you explicitly save it below."}),el("label",{},el("input",{type:"checkbox",id:"save-pending-simulation"})," Save this simulation in the local profile after sign-in")) : null,
-    el("p", { id:"profile-error", class:"field-error", role:"alert" }), el("button", { type:"submit", class:"btn primary", id:"profile-submit", text:signup?"Create profile":"Log in" }),
-    el("a", { href:signup?"#/login":"#/signup", text:signup?"Already have a profile? Log in":"Create a local profile" }),
-    el("a", { href:"#/app?demo=1", class:"btn", text:"Continue with synthetic demo" }));
-  return [el("section", { class:"auth-layout" }, form, el("aside", {}, el("h2",{text:"Local convenience, separate from the service"}),el("p",{text:"Profiles can restore small saved UI preferences and drafts on this browser. API access still requires an explicit connection and a server-authorized token."}),el("nav",{class:"trust-links","aria-label":"Trust information"},el("a",{href:new URL('../pages/privacy.html', ASSET_ROOT).href,text:"Privacy"}),el("a",{href:new URL('../pages/terms.html', ASSET_ROOT).href,text:"Terms"}),el("a",{href:new URL('../pages/security-offline.html', ASSET_ROOT).href,text:"Security & offline"}),el("button",{type:"button",class:"btn",text:"Send feedback","data-feedback-open":""})),el("a",{href:"#/",text:"Back to LeaseQ"})))];
+    pendingSimulation ? el("fieldset",{class:"pending-import"},el("legend",{text:"Unsaved guest example"}),el("p",{text:"This tab has a completed lease recovery simulation. It remains available in this session unless you explicitly save it below."}),el("label",{},el("input",{type:"checkbox",id:"save-pending-simulation"})," Save this simulation in the local profile after opening the profile")) : null,
+    el("p", { id:"profile-error", class:"field-error", role:"alert" }), el("button", { type:"submit", class:"btn primary", id:"profile-submit", text:signup?"Create profile":"Open profile" }),
+    links);
+  return el("section", { class:"panel pad", "aria-labelledby":"local-profile-title" }, heading, form);
 }
-function initLandingControls() {
-  $("landing-profile-logout")?.addEventListener("click", logoutProfile);
-  $("auth-profile-logout")?.addEventListener("click", logoutProfile);
-  const runSimulation = $("run-lease-simulation");
-  if (runSimulation && !runSimulation.dataset.ready) {
-    runSimulation.dataset.ready = "1";
-    const output = $("lease-simulation-output"), continueLink = $("continue-simulation"), textInput=$("hero-sim-text");
-    const renderSimulation = (simulation) => {
-      if (!simulation || !Array.isArray(simulation.events)) return;
-      const summary=simulation.result?`Outcome: ${simulation.state} on attempt ${simulation.attempts}; ${simulation.result.words} words and ${simulation.result.lines} lines.`:`Outcome: ${simulation.state} on attempt ${simulation.attempts}.`;
-      output.replaceChildren(el("h3", { text: summary }),
-        el("p", { text: "Worker B took over after Worker A’s virtual lease expired. The stale completion was rejected by the simulated lease-token check." }),
-        el("ol", {}, ...simulation.events.map((event) => el("li", { text: event }))));
-      continueLink.hidden = false;
-    };
-    try { renderSimulation(app.simulation || JSON.parse(sessionStorage.getItem("leaseq:guest-simulation:v1") || "null")); } catch { /* fresh deterministic task */ }
-    runSimulation.addEventListener("click", () => {
-      output.textContent = "Running the local lease model…";
-      runSimulation.disabled = true;
-      try {
-        app.simulator=LeaseQSimulator.runRecovery(textInput?.value||DEFAULT_SIM_TEXT);
-        app.simulation=LeaseQSimulator.persistable(app.simulator);
-        try { sessionStorage.setItem("leaseq:guest-simulation:v1", JSON.stringify(app.simulation)); }
-        catch { output.textContent = "The simulation ran, but this tab could not preserve it across routes. You can still inspect the result here."; }
-        renderSimulation(app.simulation);
-      } catch(error) { output.replaceChildren(el("p",{class:"field-error",role:"alert",text:error.message||"The local simulation could not run."})); }
-      finally { runSimulation.disabled = false; }
-    });
-  }
+function initLocalProfile() {
   const form = $("profile-form");
   if (form && !form.dataset.ready) {
     form.dataset.ready="1";
     const pw=$("profile-password"), toggle=$("password-toggle"), error=$("profile-error"), submit=$("profile-submit");
     toggle.addEventListener("click",()=>{const show=pw.type==="password";pw.type=show?"text":"password";toggle.textContent=show?"Hide password":"Show password";});
-    form.addEventListener("submit", async (e)=>{e.preventDefault();error.textContent="";submit.disabled=true;submit.textContent="Working…";const generation=app.profileAuthGeneration,key=app.routeKey;try{const op=app.route.name==="signup"?LeaseQProfiles.create:LeaseQProfiles.login;const profile=await op($("profile-email").value,pw.value);if(generation!==app.profileAuthGeneration||key!==app.routeKey)return;const savePending=$("save-pending-simulation")?.checked===true;let pending=null;try{const raw=sessionStorage.getItem("leaseq:guest-simulation:v1");if(raw&&new TextEncoder().encode(raw).byteLength<=16000)pending=JSON.parse(raw);}catch{}const previousId=app.profile?.id||null;if(!previousId||previousId!==profile.id){app.simulator=LeaseQSimulator.fresh(DEFAULT_SIM_TEXT);app.simulation=null;if(!savePending)try{sessionStorage.removeItem("leaseq:guest-simulation:v1");}catch{}}activateProfile(profile);if(savePending&&pending){try{const saved=LeaseQProfiles.load(profile.id);LeaseQProfiles.save(profile.id,{...saved,guestSimulation:pending});app.guestSimulation=pending;app.simulation=pending;}catch{showBanner("Your profile is ready, but the guest example could not be saved. It remains in this tab.",false);}}window.location.hash="#/app";}catch(err){if(generation===app.profileAuthGeneration&&key===app.routeKey)error.textContent=err.message||"Could not use local storage. Check browser settings and try again.";}finally{submit.disabled=false;submit.textContent=app.route.name==="signup"?"Create profile":"Log in";}});
+    form.addEventListener("submit", async (e)=>{e.preventDefault();error.textContent="";submit.disabled=true;submit.textContent="Working…";const generation=app.profileAuthGeneration,key=app.routeKey;try{const op=app.route.params.get("profile")==="create"?LeaseQProfiles.create:LeaseQProfiles.login;const profile=await op($("profile-email").value,pw.value);if(generation!==app.profileAuthGeneration||key!==app.routeKey)return;const savePending=$("save-pending-simulation")?.checked===true;let pending=null;try{const raw=sessionStorage.getItem("leaseq:guest-simulation:v1");if(raw&&new TextEncoder().encode(raw).byteLength<=16000)pending=JSON.parse(raw);}catch{}const previousId=app.profile?.id||null;if(!previousId||previousId!==profile.id){app.simulator=LeaseQSimulator.fresh(DEFAULT_SIM_TEXT);app.simulation=null;if(!savePending)try{sessionStorage.removeItem("leaseq:guest-simulation:v1");}catch{}}activateProfile(profile);if(savePending&&pending){try{const saved=LeaseQProfiles.load(profile.id);LeaseQProfiles.save(profile.id,{...saved,guestSimulation:pending});app.guestSimulation=pending;app.simulation=pending;}catch{showBanner("Your profile is ready, but the guest example could not be saved. It remains in this tab.",false);}}window.location.hash="#/app";}catch(err){if(generation===app.profileAuthGeneration&&key===app.routeKey)error.textContent=err.message||"Could not use local storage. Check browser settings and try again.";}finally{submit.disabled=false;submit.textContent=app.route.params.get("profile")==="create"?"Create profile":"Open profile";}});
   }
-  const mobileButton=$("mobile-nav-trigger"), mobilePanel=$("mobile-panel");
-  if(mobileButton&&!mobileButton.dataset.ready){mobileButton.dataset.ready="1";mobileButton.addEventListener("click",()=>{const open=mobileButton.getAttribute("aria-expanded")!=="true";mobileButton.setAttribute("aria-expanded",String(open));mobilePanel.hidden=!open;if(open)mobilePanel.querySelector("a").focus();});mobilePanel.addEventListener("keydown",e=>{if(e.key==="Escape"){mobilePanel.hidden=true;mobileButton.setAttribute("aria-expanded","false");mobileButton.focus();}});mobilePanel.addEventListener("click",()=>{mobilePanel.hidden=true;mobileButton.setAttribute("aria-expanded","false");});}
-  const closeMenus=(returnTo)=>{for(const button of document.querySelectorAll("[data-mega-button]")){const panel=$(button.getAttribute("aria-controls"));button.setAttribute("aria-expanded","false");panel.hidden=true;}if(returnTo)returnTo.focus();};
-  for(const button of document.querySelectorAll("[data-mega-button]")) if(!button.dataset.ready){button.dataset.ready="1";const panel=$(button.getAttribute("aria-controls"));const open=()=>{closeMenus();button.setAttribute("aria-expanded","true");panel.hidden=false;};button.addEventListener("click",e=>{if(e.detail>0){if(button.getAttribute("aria-expanded")!=="true")open();}else button.getAttribute("aria-expanded")==="true"?closeMenus():open();});button.addEventListener("pointerenter",open);button.closest("[data-mega]").addEventListener("pointerleave",()=>{if(!button.closest("[data-mega]").contains(document.activeElement))closeMenus();});button.addEventListener("focus",open);}
-  if(!document.body.dataset.megaKeys){document.body.dataset.megaKeys="1";document.addEventListener("keydown",e=>{if(e.key==="Escape"){const active=document.activeElement.closest?.("[data-mega]")?.querySelector("[data-mega-button]");if(active){e.preventDefault();closeMenus(active);}}});document.addEventListener("click",e=>{if(!e.target.closest("[data-mega]"))closeMenus();});}
-  const stage=$("showcase");
-  if(stage){
-    if(app.showcaseTimer!==null)clearInterval(app.showcaseTimer);
-    try{let savedPause=localStorage.getItem("leaseq:showcase:v1:paused");if(savedPause===null){savedPause=localStorage.getItem("leaseq-showcase-paused");if(savedPause!==null){localStorage.setItem("leaseq:showcase:v1:paused",savedPause);localStorage.removeItem("leaseq-showcase-paused");}}app.showcasePaused=savedPause==="1";}catch(e){app.showcasePaused=false;}
-    const tabs=[...stage.querySelectorAll("[data-showcase-index]")], slides=[...stage.querySelectorAll(".showcase-slide")], pause=$("showcase-pause");
-    const show=(i)=>{app.showcaseIndex=i;slides.forEach((slide,n)=>{slide.hidden=n!==i;});tabs.forEach((tab,n)=>tab.setAttribute("aria-pressed",n===i?"true":"false"));};
-    const paused=()=>app.showcasePaused||stage.matches(":hover")||stage.contains(document.activeElement)||matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const sync=()=>{pause.textContent=app.showcasePaused?"Play examples":"Pause examples";pause.setAttribute("aria-pressed",app.showcasePaused?"true":"false");};
-    tabs.forEach((tab,i)=>tab.addEventListener("click",()=>show(i)));
-    pause.addEventListener("click",()=>{app.showcasePaused=!app.showcasePaused;try{localStorage.setItem("leaseq:showcase:v1:paused",app.showcasePaused?"1":"0");}catch(e){}sync();});
-    stage.addEventListener("mouseenter",()=>{});stage.addEventListener("focusin",()=>{});
-    show(app.showcaseIndex%slides.length);sync();
-    if(!matchMedia("(prefers-reduced-motion: reduce)").matches)app.showcaseTimer=window.setInterval(()=>{if(!paused())show((app.showcaseIndex+1)%slides.length);},6000);
-  }else if(app.showcaseTimer!==null){clearInterval(app.showcaseTimer);app.showcaseTimer=null;}
 }
 function saveProfileNow(){if(!app.profile)return true;try{if(app.profileSaveTimer!==null){clearTimeout(app.profileSaveTimer);app.profileSaveTimer=null;}const id=app.profile.id,old=LeaseQProfiles.load(id);LeaseQProfiles.save(id,{...old,theme:document.documentElement.getAttribute("data-theme")==="dark"?"dark":"light",submitDraft:app.submitDraft,submitText:app.submitText,submitFields:app.submitFields});return true;}catch(e){showBanner("Could not save this browser profile.",false);return false;}}
 window.LeaseQFlushProfile = saveProfileNow;
@@ -2283,7 +2241,7 @@ async function refresh() {
   // An unauthenticated canonical editor must not discard its draft on repeated 401 probes.
   if (app.route.canonical === 'workbench' && !app.token && app.conn !== 'public') { setConn('needs-token'); return; }
   if (app.authPending || app.mode === "simulator" || app.apiAvailability === "unknown" || !app.apiOrigin) return;
-  if (["landing","signup","login"].includes(app.route.name) || app.demo) return;
+  if (app.route.name === "landing" || app.demo) return;
   if (app.inflight) return;
   app.inflight = true;
   const gen = app.authGen;
@@ -2321,7 +2279,7 @@ function tick() {
 // No polling at all while the tab is hidden; one refresh as soon as it is
 // visible again, then every REFRESH_MS as before.
 function startPolling() {
-  if (["landing","signup","login"].includes(app.route.name) || app.demo || app.mode === "simulator" || !app.apiOrigin) return;
+  if (app.route.name === "landing" || app.demo || app.mode === "simulator" || !app.apiOrigin) return;
   if (app.timer === null) app.timer = window.setInterval(tick, REFRESH_MS);
 }
 function stopPolling() {
@@ -2415,7 +2373,7 @@ async function loadVersion() {
     app.apiAvailability = "unavailable"; if (!app.modeUserChoice) app.mode = "simulator";
     stopPolling();
     setConn("offline"); syncModeChrome();
-    if (app.route.name !== "landing" && app.route.name !== "signup" && app.route.name !== "login") renderView(false);
+    if (app.route.name !== "landing") renderView(false);
     return;
   }
   try {
@@ -2425,7 +2383,7 @@ async function loadVersion() {
       app.apiAvailability = "available";
       if (response.body.version) { app.version = String(response.body.version); $("version").textContent = `leaseq ${app.version}`; if ($("conn-version")) $("conn-version").textContent = app.version; }
       syncModeChrome();
-      if (app.mode === "live" && !["landing","signup","login"].includes(app.route.name)) pollNow();
+      if (app.mode === "live" && app.route.name !== "landing") pollNow();
       return;
     }
     if (response.status === 401) {
@@ -2442,7 +2400,7 @@ async function loadVersion() {
     app.apiAvailability = "unavailable"; if (!app.modeUserChoice) app.mode = "simulator";
     stopPolling();
     setConn("offline"); showBanner("No Live API answered the bounded health check. Browser Simulator uses only this tab and does not connect to PostgreSQL.", true);
-    syncModeChrome(); if (!app.modeUserChoice && !["landing","signup","login"].includes(app.route.name)) renderView(false);
+    syncModeChrome(); if (!app.modeUserChoice && app.route.name !== "landing") renderView(false);
   }
 }
 

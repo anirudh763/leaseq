@@ -20,7 +20,8 @@ test('direct queue routes preserve isolated URL filters and legacy hash interpre
   }
   assert.equal(context.parseLocation({ pathname: '/dead-letter', search: '?state=queued', hash: '' }).params.get('state'), 'dead');
   assert.equal(context.parseLocation({ pathname: '/dashboard/', search: '', hash: '#/jobs/42' }).id, '42');
-  assert.equal(context.parseLocation({ pathname: '/', search: '', hash: '#/login' }).name, 'login');
+  assert.equal(context.parseLocation({ pathname: '/', search: '', hash: '#/login' }).name, 'landing');
+  assert.equal(context.parseLocation({ pathname: '/', search: '', hash: '#/signup' }).name, 'landing');
   assert.equal(context.parseLocation({ pathname: '/unknown', search: '', hash: '' }).name, 'notfound');
   assert.equal(context.parseLocation({ pathname: '/dashboard/', search: '', hash: '' }).name, 'landing');
 });

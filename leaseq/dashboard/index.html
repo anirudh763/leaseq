@@ -5,20 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>LeaseQ — Browser Simulator and Live Queue Operations</title>
 <meta name="description" content="Explore a free local queue recovery simulation, or connect to an explicitly authorized LeaseQ API for live PostgreSQL-backed operations.">
-<link rel="canonical" href="https://anirudh763.github.io/leaseq/">
+<link rel="canonical" href="https://leaseq.vercel.app/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="LeaseQ">
 <meta property="og:title" content="LeaseQ — Inspect queue state and recover with evidence">
 <meta property="og:description" content="Run a clearly labelled local simulation of lease recovery, then connect to an authorized LeaseQ API for live queue operations.">
-<meta property="og:url" content="https://anirudh763.github.io/leaseq/">
-<meta property="og:image" content="https://anirudh763.github.io/leaseq/og-card.png">
+<meta property="og:url" content="https://leaseq.vercel.app/">
+<meta property="og:image" content="https://leaseq.vercel.app/og-card.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="LeaseQ charcoal and amber preview showing a queued job, a worker lease takeover and a rejected stale completion.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="LeaseQ — Inspect queue state and recover with evidence">
 <meta name="twitter:description" content="Free local queue simulation; live operations require an authorized LeaseQ API.">
-<meta name="twitter:image" content="https://anirudh763.github.io/leaseq/og-card.png">
+<meta name="twitter:image" content="https://leaseq.vercel.app/og-card.png">
 <meta name="twitter:image:alt" content="LeaseQ local lease recovery simulation preview.">
 <meta name="leaseq-api-base" content="">
 <meta name="leaseq-waitlist-endpoint" content="">
@@ -91,7 +91,7 @@
     <main id="main" tabindex="-1">
       <noscript><p class="noscript">This dashboard needs JavaScript to load and show jobs.
         The HTTP API works without it: use <code>curl</code> as in the
-        <a href="https://github.com/anirudh763/leaseq#quick-start">README quick start</a>,
+        <a href="https://github.com/anirudh763/leaseq#try-it">README quick start</a>,
         and see the <a href="/openapi.json">OpenAPI description (JSON)</a> for every endpoint.</p></noscript>
       <div id="banner" class="banner" role="alert" hidden></div>
       <div id="view"></div>
@@ -99,17 +99,6 @@
         <div class="mode-indicator" aria-live="polite"><span id="mode-label">Live API · checking availability</span><button type="button" class="btn" id="mode-toggle">Use Browser Simulator</button></div>
         <div id="account-session"></div>
     <section class="workspace-utilities" aria-label="Workspace utilities">
-        <nav class="persistent-actions" aria-label="Account and workspace">
-          <a href="#/login">Log in</a><a href="#/signup">Create account</a><a class="btn primary" href="#/app">Launch Workspace</a>
-        </nav>
-      <details class="suite-menu"><summary>Other apps</summary><nav aria-label="Connected tools">
-        <a href="https://anirudh763.github.io/flightseal/console/">FlightSeal · HashWing</a>
-        <a href="https://anirudh763.github.io/mavframe/">Mavframe</a>
-        <a href="https://anirudh763.github.io/talkback-triage-pilot/">CueReport</a>
-        <a href="https://anirudh763.github.io/a11y-issue-warehouse/">Issue Warehouse</a>
-        <a href="https://anirudh763.github.io/leaseq/" aria-current="page">LeaseQ</a>
-        <a href="https://anirudh763.github.io/portfolio/">Portfolio</a>
-      </nav></details>
         <button type="button" class="btn" data-pwa-install hidden>Install LeaseQ</button>
         <button type="button" class="btn" data-pwa-ios-guide hidden>Add to Home Screen</button>
     </section>
