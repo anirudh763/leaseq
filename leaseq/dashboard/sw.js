@@ -37,7 +37,7 @@ const SHA256 = Object.freeze({
   './pages/security-offline.html': '78b22dfd6180c08cd51b3ef1933af8c0a48e20ba60c43b648ccb5709a35d8dbb',
   './pages/cloud-sync.html': 'fbb11cd212911f36b7ef5fb71e8a1cf86897d00047d5d24bf91f4e2808a4d36e',
   './assets/ui.css': 'ee952cd91bc2ccdedccb46d5354064bef4971f9bfc143d339233f66c6c53b826',
-  './assets/app.css': '4042d7df8f376b6a9484eea62685a2b1eb3a84bd6d2de11f43a2f6e89aad9f53',
+  './assets/app.css': '48b5495ba5ec037cf939cbc84047277eb2cd2b41ee7d788f4117638e76ea2192',
   './assets/trust.css': '8f6befaaf972d1caea2452351a2593d3c877475b9a8828ea0a57223d8ace6425',
   './assets/theme.js': '7fa908f0b4424acecda8c602ff1afbf09eba1ba410d2a2c78c1a0f74043bcb69',
   './assets/profiles.js': '979b7af49e179d9cf513cf1aeefb0d66cf271d7705f949b54e6b87b6af9c1dff',

@@ -445,6 +445,13 @@ body{font-family:var(--font)}
 }
 .landing .landing-nav nav a { padding-block: 6px; text-decoration: underline; }
 .landing .landing-nav > .btn { margin-inline-start: auto; }
+.landing .landing-logo,
+.landing .hero .form-actions > a,
+.landing .landing-docs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 .landing .hero, .landing > .landing-sections {
   max-width: 1040px;
   padding-inline: clamp(16px, 5vw, 64px);
