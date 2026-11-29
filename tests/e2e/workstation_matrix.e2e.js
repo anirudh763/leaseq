@@ -34,7 +34,8 @@ const results = [];
   try {
     for (const [width, height] of [[1440, 900], [375, 812]]) {
       for (const theme of ["light", "dark"]) {
-        const context = await browser.newContext({ viewport: { width, height }, colorScheme: "light" });
+        // Exercise the live console directly. The static browser suite covers service-worker lifecycle.
+        const context = await browser.newContext({ viewport: { width, height }, colorScheme: "light", serviceWorkers: "block" });
         await context.addInitScript((value) => {
           if (value === "dark") localStorage.setItem("leaseq:theme:v1", "dark");
           else localStorage.removeItem("leaseq:theme:v1");
