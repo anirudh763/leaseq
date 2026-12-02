@@ -501,16 +501,29 @@ function contrastRatio(foreground, background) {
       await page.context().close();
     });
     await check("Submit retries an ambiguous commit once with the same body and key", async () => {
-      const page = await newPage(browser);
+      // Service workers are blocked here only: Playwright's page.route() does not see requests a
+      // service worker handles, and this page's worker activates while the form is submitted.
+      const page = await newPage(browser, { serviceWorkers: "block" });
       await connect(page);
       await go(page, "#/submit", /^New job$/);
+      const auth = { headers: { Authorization: `Bearer ${TOKEN}` } };
+      const wordCountIds = async () => {
+        const r = await page.request.get(`${BASE}/jobs?kind=word_count&limit=200`, auth);
+        assert.equal(r.status(), 200);
+        return (await r.json()).jobs.map((j) => j.id);
+      };
+      const before = new Set(await wordCountIds());
       const attempts = [];
+      let intercepted = 0;
+      let committed;
+      const firstCommitted = new Promise((resolve) => { committed = resolve; });
       await page.route("**/jobs", async (route) => {
         if (route.request().method() !== "POST") return route.continue();
+        intercepted += 1;
         const response = await route.fetch();
         attempts.push({ key: route.request().headers()["idempotency-key"],
                         body: route.request().postData(), status: response.status(), job: await response.json() });
-        if (attempts.length === 1) return route.abort("connectionreset");
+        if (attempts.length === 1) { committed(attempts[0]); return route.abort("connectionreset"); }
         await route.fulfill({ response });
       });
       await page.getByLabel("Text to count").fill("one two three");
@@ -518,9 +531,20 @@ function contrastRatio(foreground, background) {
         form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
         form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       });
+      // The server committed the first request before the browser saw it fail. If the request
+      // skipped the route, the page shows a result instead: say so rather than time out.
+      const first = await Promise.race([firstCommitted, page.locator("#submit-result").filter({ hasText: /\S/ }).waitFor()
+        .then(() => "the submit bypassed the route and showed a result", () => "no committed response arrived")]);
+      assert.equal(typeof first, "object", `${first} (${intercepted} intercepted)`);
+      assert.equal(first.status, 201);
       await page.locator("#wc-error").filter({ hasText: /Retry with the same idempotency key/ }).waitFor();
       assert.equal(attempts.length, 1, "a second submit was sent while the first was pending");
+      assert.equal(intercepted, 1, "a second submit was sent while the first was pending");
+      const retryRequest = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/jobs");
       await page.getByRole("button", { name: "Submit job" }).click();
+      const retry = await retryRequest;
+      assert.equal(retry.headers()["idempotency-key"], first.key);
+      assert.equal(retry.postData(), first.body);
       await page.locator("#submit-result").filter({ hasText: /3 words/ }).waitFor({ timeout: 30000 });
       assert.equal(attempts.length, 2);
       assert.equal(attempts[0].status, 201);
@@ -528,6 +552,8 @@ function contrastRatio(foreground, background) {
       assert.equal(attempts[0].key, attempts[1].key);
       assert.equal(attempts[0].body, attempts[1].body);
       assert.equal(attempts[0].job.id, attempts[1].job.id);
+      const persisted = (await wordCountIds()).filter((id) => !before.has(id));
+      assert.deepEqual(persisted, [attempts[0].job.id], "the ambiguous submit and its retry persisted exactly one job");
       await page.getByLabel("Text to count").fill("four five");
       await page.getByRole("button", { name: "Submit job" }).click();
       await page.locator("#submit-result").filter({ hasText: /2 words/ }).waitFor({ timeout: 30000 });
