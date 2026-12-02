@@ -43,7 +43,7 @@ const SHA256 = Object.freeze({
   './assets/profiles.js': '979b7af49e179d9cf513cf1aeefb0d66cf271d7705f949b54e6b87b6af9c1dff',
   './assets/platform.js': '120aedbaa13e6f094ad49fb648f404b2b9659a6ffadeb3b916c8d82a0674d0a4',
   './assets/trust.js': 'bd099c20a38bdf4d6657118dd52d1184199d67f1c1aee7d2b228b7e82513b488',
-  './assets/app.js': 'ec67f3c951302d461a833596ed79c75d3c581ef57254a21d7cb79343f0fb0973',
+  './assets/app.js': '4d65caf74df61a6be82e264770329f7d82754cf0d39d54ccca7a2bed468de110',
   './assets/simulator.js': '595490bd15a3be7aab3a57b468e8d8dcc06673e3153b756b808100bbadebba09',
   './assets/interest.js': '6419e62966b9d7960a335249172a2a39da6d8efd7ca622c43622810d1fb7db8b',
   './assets/sync.js': '9e3aa3a04443ca4768f51283c48aa2f08d97aa0d7ea120e90c78b125a84d2308',

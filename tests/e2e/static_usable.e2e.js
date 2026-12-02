@@ -333,6 +333,30 @@ async function check(name, fn) {
       await c.context.close();
     });
 
+    await check('a manual Simulator choice survives a reload and the status pill says Simulator', async () => {
+      const c = await fresh({}, true);
+      const api = 'http://127.0.0.1:4609';
+      await c.context.route(api + '/**', (route) => {
+        const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Content-Type': 'application/json' };
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        const health = ['/healthz', '/livez', '/readyz'].includes(new URL(route.request().url()).pathname);
+        return route.fulfill({ status: health ? 200 : 401, headers: cors, body: health ? '{"ok":true,"status":"ok","version":"stub"}' : '{"detail":"authentication required"}' });
+      });
+      await open(c.page, '#/settings');
+      await c.page.locator('#api-origin-input').fill(api);
+      await c.page.getByRole('button', { name: 'Use Live API origin' }).click();
+      await c.page.waitForFunction(() => !/Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 10000 });
+      await c.page.getByRole('button', { name: 'Switch to Browser Simulator' }).click();
+      await c.page.waitForURL((u) => u.hash === SIM);
+      await c.page.reload({ waitUntil: 'networkidle' });
+      // The successful health probe has settled once its version is shown.
+      await c.page.waitForFunction(() => document.querySelector('#version').textContent.includes('stub'), null, { timeout: 10000 });
+      await c.page.waitForTimeout(300);
+      assert.match(await c.page.locator('#mode-label').innerText(), /Browser Simulator/);
+      assert.equal((await c.page.locator('#conn-status').innerText()).trim(), 'Simulator', 'the pill names the active mode, not a check that never runs');
+      await c.context.close();
+    });
+
     await check('a 401 during a slow Refresh health still clears a Submit draft being typed', async () => {
       const c = await fresh({}, true);
       const api = 'http://127.0.0.1:4607';
@@ -394,6 +418,7 @@ async function check(name, fn) {
       await c.page.getByRole('button', { name: 'Refresh health' }).focus();
       await c.page.keyboard.press('Enter');
       await c.page.locator('#api-origin-input').focus();
+      await c.page.evaluate(() => document.querySelector('#api-origin-input').setSelectionRange(7, 7));
       await c.page.keyboard.type('x');
       await c.page.waitForFunction(() => !/Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 15000 });
       await c.page.locator('#system-health').getByText(/HTTP 200/).first().waitFor({ timeout: 15000 });
@@ -401,6 +426,7 @@ async function check(name, fn) {
       assert.equal(await c.page.evaluate(() => document.activeElement?.id), 'api-origin-input', 'focus stays where the user moved it');
       const typed = await c.page.locator('#api-origin-input').inputValue();
       assert.ok(typed.length === api.length + 1 && typed.includes('x'), `the recheck kept what the user typed: ${typed}`);
+      assert.deepEqual(await c.page.evaluate(() => { const i = document.querySelector('#api-origin-input'); return [i.value.indexOf('x'), i.selectionStart, i.selectionEnd]; }), [7, 8, 8], 'the recheck kept the caret where the user was typing');
       await c.context.close();
     });
 
