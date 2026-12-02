@@ -36,12 +36,12 @@ async function check(name, fn) {
   const axeSource = fs.readFileSync(require.resolve('axe-core'), 'utf8');
   const browser = await chromium.launch({ headless: true });
   const errors = [];
-  // apiFixture: this context talks to the fixture API, whose 401/404 answers the browser logs as resource errors.
+  // apiFixture: this context talks to the fixture API, whose 401/404/503 answers the browser logs as resource errors.
   const fresh = async (options = {}, apiFixture = false) => {
     const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 }, ...options });
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(String(e)));
-    page.on('console', (m) => { if (m.type() === 'error' && !(apiFixture && /^Failed to load resource: the server responded with a status of (?:401|404)/.test(m.text()))) errors.push(`console: ${m.text()}`); });
+    page.on('console', (m) => { if (m.type() === 'error' && !(apiFixture && /^Failed to load resource: the server responded with a status of (?:401|404|503)/.test(m.text()))) errors.push(`console: ${m.text()}`); });
     return { context, page };
   };
   const open = async (page, hash) => { await page.goto(base + hash, { waitUntil: 'networkidle' }); await page.waitForTimeout(150); };
@@ -270,6 +270,62 @@ async function check(name, fn) {
       await c.page.waitForFunction(() => !/Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 10000 });
       assert.deepEqual(await state(), inPlace, 'no reload needed');
       await c.context.close();
+    });
+
+    for (const how of ['resubmitting the same origin', 'Refresh health']) {
+      await check(`an origin that was unhealthy recovers by ${how}, without a reload`, async () => {
+        const c = await fresh({}, true);
+        const api = 'http://127.0.0.1:4604';
+        let healthy = false;
+        await c.context.route(api + '/**', (route) => {
+          const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Content-Type': 'application/json' };
+          if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+          const health = ['/healthz', '/livez', '/readyz'].includes(new URL(route.request().url()).pathname);
+          if (!healthy) return route.fulfill({ status: 503, headers: cors, body: '{"detail":"fixture unavailable"}' });
+          return route.fulfill({ status: health ? 200 : 401, headers: cors, body: health ? '{"ok":true,"status":"ok","version":"stub"}' : '{"detail":"authentication required"}' });
+        });
+        const pill = () => c.page.locator('#conn-status').innerText().then((t) => t.trim());
+        await open(c.page, '#/settings');
+        await c.page.locator('#api-origin-input').fill(api);
+        await c.page.getByRole('button', { name: 'Use Live API origin' }).click();
+        await c.page.waitForFunction(() => document.querySelector('#conn-status').textContent.includes('API unreachable'), null, { timeout: 10000 });
+        healthy = true;
+        if (how === 'Refresh health') await c.page.getByRole('button', { name: 'Refresh health' }).click();
+        else { await c.page.locator('#api-origin-input').fill(api); await c.page.getByRole('button', { name: 'Use Live API origin' }).click(); }
+        await c.page.waitForFunction(() => !/API unreachable|Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 10000 });
+        assert.equal(await pill(), 'Not connected');
+        const text = await c.page.locator('#view').innerText();
+        assert.doesNotMatch(text, /does not answer/, 'status text agrees with the health checks');
+        await c.page.locator('#system-health').getByText(/HTTP 200/).first().waitFor({ timeout: 10000 });
+        assert.deepEqual((await c.page.locator('#rail [data-nav] a').filter({ visible: true }).allInnerTexts()).map((t) => t.trim()), ['Overview', 'Workbench', 'Reports', 'Settings']);
+        await c.context.close();
+      });
+    }
+
+    await check('clearing the origin also clears its banner', async () => {
+      const c = await fresh({}, true);
+      const api = 'http://127.0.0.1:4605';
+      await c.context.route(api + '/**', (route) => {
+        const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Content-Type': 'application/json' };
+        const health = ['/healthz', '/livez', '/readyz'].includes(new URL(route.request().url()).pathname);
+        return route.fulfill({ status: health ? 200 : 401, headers: cors, body: health ? '{"ok":true}' : '{"detail":"authentication required"}' });
+      });
+      await open(c.page, '#/settings');
+      await c.page.locator('#api-origin-input').fill(api);
+      await c.page.getByRole('button', { name: 'Use Live API origin' }).click();
+      await c.page.locator('#banner').waitFor({ state: 'visible', timeout: 10000 });
+      await c.page.locator('#api-origin-input').fill('');
+      await c.page.getByRole('button', { name: 'Use Live API origin' }).click();
+      await c.page.waitForFunction(() => !localStorage.getItem('leaseq:api-origin:v1'));
+      assert.equal(await c.page.locator('#banner').isVisible(), false);
+      await c.context.close();
+    });
+
+    await check('job detail with no API has no auto-refresh text or Pause button', async () => {
+      await open(page, '#/app/jobs/123?mode=live');
+      await page.locator('#share-job').waitFor();
+      assert.doesNotMatch(await page.locator('#view').innerText(), /refresh automatically/);
+      assert.equal(await page.locator('#detail-pause').count(), 0);
     });
 
     await check('Settings does not describe the static host as an API', async () => {

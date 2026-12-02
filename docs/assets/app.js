@@ -1327,7 +1327,7 @@ function viewJob() {
     el("div", { class: "title-row" }, h1(`Job ${id}`), el("span", { id: "detail-state" }), el("button", { type: "button", class: "btn", id: "share-job", text: "Share job link" })),
     el("p", { id: "share-job-status", role: "status", class: "muted" }),
     connectionNotice(`Job ${id} cannot be shown.`),
-    el("div", { class: "detail-poll" }, el("span", { class: "muted" }, "Job details refresh automatically."),
+    noApi() ? null : el("div", { class: "detail-poll" }, el("span", { class: "muted" }, "Job details refresh automatically."),
       el("button", { type: "button", class: "btn", id: "detail-pause", text: app.paused ? "Resume updates" : "Pause updates" })),
     el("div", { id: "job-body" }),
   ];
@@ -1930,7 +1930,10 @@ function viewConnection() {
       if(!raw&&STATIC_API_DISABLED&&!app.apiOrigin)throw new Error("Enter an API origin, for example https://your-api.example.");
       if(raw){let parsed;try{parsed=new URL(raw);}catch{throw new Error("Enter a full origin, for example https://your-api.example.");}if(parsed.username||parsed.password||parsed.pathname!=="/"||parsed.search||parsed.hash)throw new Error("Enter an origin only: scheme and host, with no path, query, credentials or fragment.");if(parsed.protocol!=="https:"&&!(parsed.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(parsed.hostname)))throw new Error("Use HTTPS for remote APIs; HTTP is allowed only on loopback.");next=parsed.origin;}
       else next=STATIC_API_DISABLED?null:location.origin;
-      if(next!==app.apiOrigin){app.authGen+=1;app.authPending=null;if(app.token){app.token=null;clearSensitive();setConn("unknown");showBanner("The API target changed; the in-memory bearer token was cleared. Enter a token for the new origin.",false);}try{if(next)localStorage.setItem("leaseq:api-origin:v1",next);else localStorage.removeItem("leaseq:api-origin:v1");}catch{throw new Error("Browser storage is unavailable; the API origin was not changed.");}app.apiOrigin=next;app.apiAvailability=next?"unknown":"unavailable";app.modeUserChoice=true;app.mode=next?"live":"simulator";syncModeChrome();if(next){setConn("unknown");await loadVersion();if(app.apiOrigin===next){renderView(false);$("api-origin-input")?.focus();}}else{stopPolling();setConn("offline");renderView(false);}}
+      // A new origin resets auth; the same origin keeps its token but is checked again.
+      const changed=next!==app.apiOrigin; let tokenCleared=false;
+      if(changed){app.authGen+=1;app.authPending=null;if(app.token){tokenCleared=true;app.token=null;clearSensitive();}try{if(next)localStorage.setItem("leaseq:api-origin:v1",next);else localStorage.removeItem("leaseq:api-origin:v1");}catch{throw new Error("Browser storage is unavailable; the API origin was not changed.");}app.apiOrigin=next;}
+      if(changed||next){app.apiAvailability=next?"unknown":"unavailable";app.modeUserChoice=true;app.mode=next?"live":"simulator";syncModeChrome();if(next){await recheckApi();if(tokenCleared)showBanner("The API target changed; the in-memory bearer token was cleared. Enter a token for the new origin.",false);if(app.apiOrigin===next)$("api-origin-input")?.focus();}else{stopPolling();hideBanner();setConn("offline");renderView(false);}}
       error.textContent="";
     }catch(e){error.textContent=e.message||"The Live API origin is invalid.";}
   });
@@ -2413,6 +2416,14 @@ function initMenu() {
 
 /* ---------- start ---------- */
 
+// Re-run the health check for the current origin and redraw everything that depends on it.
+async function recheckApi() {
+  hideBanner(); setConn("unknown"); app.apiAvailability = "unknown"; app.system = null;
+  await loadVersion();
+  renderView(false);
+  await refreshSystem();
+}
+
 async function loadVersion() {
   if (!app.apiOrigin) {
     app.apiAvailability = "unavailable"; if (!app.modeUserChoice) app.mode = "simulator";
@@ -2492,7 +2503,7 @@ document.addEventListener("DOMContentLoaded", init);
 /* Read-only service observations; separate from queue outcomes and the simulator. */
 function viewSystem() {
   const refresh = el('button', { type: 'button', class: 'btn', text: 'Refresh health' });
-  refresh.addEventListener('click', refreshSystem);
+  refresh.addEventListener('click', () => app.apiOrigin && app.mode === 'live' ? recheckApi() : refreshSystem());
   return [h1('Health and Metrics'),
     el('section', { class: 'panel', 'aria-labelledby': 'health-title' },
       el('div', { class: 'panel-head' }, el('h2', { id: 'health-title', text: 'Service checks' }), refresh),
