@@ -2503,7 +2503,12 @@ document.addEventListener("DOMContentLoaded", init);
 /* Read-only service observations; separate from queue outcomes and the simulator. */
 function viewSystem() {
   const refresh = el('button', { type: 'button', class: 'btn', text: 'Refresh health' });
-  refresh.addEventListener('click', () => app.apiOrigin && app.mode === 'live' ? recheckApi() : refreshSystem());
+  refresh.addEventListener('click', async () => {
+    if (!(app.apiOrigin && app.mode === 'live')) return refreshSystem();
+    // recheckApi re-renders Settings, which replaces this button; keep keyboard focus on its replacement.
+    await recheckApi();
+    [...document.querySelectorAll('#view button')].find((b) => b.textContent.trim() === 'Refresh health')?.focus();
+  });
   return [h1('Health and Metrics'),
     el('section', { class: 'panel', 'aria-labelledby': 'health-title' },
       el('div', { class: 'panel-head' }, el('h2', { id: 'health-title', text: 'Service checks' }), refresh),

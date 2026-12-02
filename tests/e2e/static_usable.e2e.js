@@ -290,9 +290,13 @@ async function check(name, fn) {
         await c.page.getByRole('button', { name: 'Use Live API origin' }).click();
         await c.page.waitForFunction(() => document.querySelector('#conn-status').textContent.includes('API unreachable'), null, { timeout: 10000 });
         healthy = true;
-        if (how === 'Refresh health') await c.page.getByRole('button', { name: 'Refresh health' }).click();
+        if (how === 'Refresh health') { await c.page.getByRole('button', { name: 'Refresh health' }).focus(); await c.page.keyboard.press('Enter'); }
         else { await c.page.locator('#api-origin-input').fill(api); await c.page.getByRole('button', { name: 'Use Live API origin' }).click(); }
         await c.page.waitForFunction(() => !/API unreachable|Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 10000 });
+        if (how === 'Refresh health') {
+          await c.page.locator('#system-health').getByText(/HTTP 200/).first().waitFor({ timeout: 10000 });
+          assert.equal(await c.page.evaluate(() => document.activeElement?.textContent?.trim()), 'Refresh health', 'keyboard focus stays on Refresh health after the recheck');
+        }
         assert.equal(await pill(), 'Not connected');
         const text = await c.page.locator('#view').innerText();
         assert.doesNotMatch(text, /does not answer/, 'status text agrees with the health checks');
