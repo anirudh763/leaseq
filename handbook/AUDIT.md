@@ -23,7 +23,7 @@ The audit used Playwright 1.63.0 and axe-core 4.14.0 from the repo's existing `f
 **What passed:**
 - axe reported 0 violations in all 54 runs.
 - Loads produced no console errors and no failed product assets.
-- No page scrolled horizontally at 320, 390 or 1440 px.
+- No page scrolled horizontally at 320, 390 or 1440 px. On Settings at 390 px, the wide `code` and `table` sit inside `overflow-x: auto` containers that scroll, so nothing is clipped.
 - The skip link moves focus to `main#main`.
 - The focus ring is a visible 2 px solid outline on every tab stop.
 - Route changes move focus to the `<h1>`.
@@ -37,23 +37,24 @@ The audit used Playwright 1.63.0 and axe-core 4.14.0 from the repo's existing `f
 
 | ID | Sev | Finding | Evidence | AD |
 |---|---|---|---|---|
-| F1 | High | The status pill reads **"API unreachable"** on every app screen of the public site. That site has no API by design, so this is a false error state. | It is rendered on all 17 `#/…` app routes in both themes and at both widths. The source is `leaseq/dashboard/assets/app.js:295` (`offline: "API unreachable"`). | AD-8 |
+| F1 | High | The status pill reads **"API unreachable"** on every app screen of the public site. That site has no API by design, so this is a false error state. | It appeared in 68 of 68 hash-route loads (17 `#/…` routes × 2 widths × 2 themes). The source is `leaseq/dashboard/assets/app.js:295` (`offline: "API unreachable"`). | AD-8 |
 | F2 | High | Settings links to four same-origin server paths, and all four return **404**. | The crawl found `/docs`, `/openapi.json`, `/settings?profile=open` and `/settings?profile=create` → `404 text/plain`, linked from `#/settings` and `#/app/connection`. The sources are `app.js:1939-1940` and `app.js:891-894`. The build fixes only the `index.html` copy of the OpenAPI link (`scripts/build_static_site.py:60-63`). | AD-8 |
 | F3 | High | **Navigation goes nowhere.** The tabs Jobs, Leases, New job and Dead letter, plus the routes `#/submit`, `#/operations`, `#/dead-letter`, `#/jobs/1` and `#/app/*`, all render the same simulator. Only the document title changes, for example to "Failed Job Replay and Triage" or "Job 1". | On every one of these routes the `<h1>` is "Sample queue" and the controls are identical. The title text comes from `app.js:538-539`. | AD-8, AD-9 |
 | F4 | High | **Dead calls to action on Overview, Workbench and Reports.** Overview says "Isolated PostgreSQL demo unavailable on this instance", and directly below it offers **"Open isolated PostgreSQL demo"**. That leads to Workbench, which also says it is unavailable. Reports defaults to an unavailable evidence source, has an empty, unnamed job select, and shows two download buttons with nothing to download. | Seen in the rendered text and controls of `#/overview`, `#/workbench` and `#/reports`. The call to action is at `app.js:661`. | AD-8 |
-| F5 | Medium | **All 11 simulator actions are enabled on an empty simulator.** "Fail current attempt" and "Simulate worker crash" do nothing and give no message. | On a fresh `#/app?mode=simulator`, every action button was `disabled=false`. Clicking Fail or Crash changed no live region. Heartbeat and Replay do explain themselves. | AD-9 |
-| F6 | Medium | **Reload in the middle of a flow loses the simulation.** A run that has finished is restored, but a run in progress is not. | The state before reload was `0/1/0/0`, token `lease-1`. After reload it was `0/0/0/0`, token `none`. Only the finished state is persisted (`app.js:499-500`). | AD-9 |
+| F5 | Medium | **All 11 simulator actions are enabled on an empty simulator.** "Fail current attempt" and "Simulate worker crash" give no visible status message. They only add an entry to the collapsed session history. | On a fresh `#/app?mode=simulator`, every action button was `disabled=false`. Clicking Crash, then Fail, moved "Session events" from 0 to 1 to 2 with no live-region text. Heartbeat and Replay do explain themselves. | AD-9 |
+| F6 | Medium | **Reload loses the simulation, whether it is running or finished.** The code saves a finished run to `sessionStorage` (`app.js:499-500`), but the reload did not bring it back. | In progress: `0/1/0/0` with token `lease-1` became `0/0/0/0` with `none`. Finished: `0/0/1/0` became `0/0/0/0`, and no "Continued worker lease simulation" block appeared. | AD-9 |
 | F7 | Medium | **Stacked synthetic labels and narration** go against the owner copy rule in `AGENTS.md`. One screen shows all of these: "SYNTHETIC DEMO", "Isolated demo", "Illustrative data only…", "LOCAL SIMULATION — NO POSTGRESQL WORKER", "Browser Simulator · local session only", a 40-word hint paragraph and an "Optional quick start" checklist. | Seen in the text of `#/app?mode=simulator`. The sources are `app.js:778`, `:780`, `:862` and `:872-873`. | AD-9 |
 | F8 | Medium | `pages/cloud-sync.html` ignores the theme. It sets no `data-theme` and has a transparent body, so it stays light after the person picks dark. Every other page follows the theme. | axe-pass metadata at 320, 390 and 1440 px in dark showed `dt=null, bg=rgba(0,0,0,0)`. `privacy.html` showed `dt=dark, bg=rgb(23,33,27)`. | AD-7 |
 | F9 | Low | The landing page title is **"LeaseQ – LeaseQ"**. | `document.title` on `/` at both widths and in both themes. The cause is `TITLES.landing` (`app.js:533`) combined with the suffix at `app.js:557`. | — |
 | F10 | Low | A live region reads as run-on text to a screen reader: "Browser Simulator · local session onlyConfigure Live API". The label and the button text have no separator between them. | The text of `[aria-live]` after a run. | AD-9 |
 | F11 | Low | Duplicate and inconsistent links. The app header has two "LeaseQ" brand links with different targets (`#/overview` and `#/jobs`). The landing page has two "Open simulator" links to the same target, which costs two Tab stops. The Workbench tab uses `/#/workbench` while every other link uses `#/…`. | The control lists and keyboard trace of the load pass. | — |
 | F12 | Low | Default-path probes return 404. `/favicon.ico` and `/robots.txt` are missing. The page links an SVG icon at `/dashboard/assets/…` in the source, which the build rewrites to `./`. | The header crawl showed `404` for both. Some crawlers and older browsers request these paths anyway. | AD-12 |
-| F13 | Low | The static host sends only `frame-ancestors` as CSP, with no `script-src` or `default-src`. The local API serves a stricter CSP. | Every response carries `content-security-policy: frame-ancestors 'none'` (`vercel.json`). | AD-12 |
-| F14 | Info | The same `docs/` is live on two hosts: Vercel (Production) and GitHub Pages (`main:/docs`, legacy build). The two can drift if one fails to deploy. | `gh api repos/anirudh763/leaseq/deployments` shows `Production`, `Preview` and `github-pages` at `a1ae649`. The `pages` API reports source `main:/docs`. | AD-12 |
+| F13 | Low | The static host sends only `frame-ancestors` as CSP, with no `script-src` or `default-src`, and the pages carry no CSP `<meta>`. The local API sends a full policy (`default-src 'none'`, hashed `script-src`, `base-uri 'none'`). | Every Vercel response carries `content-security-policy: frame-ancestors 'none'` (`vercel.json`). The local policy is `DASHBOARD_CSP` (`leaseq/security.py:191-193`). | AD-12 |
+| F14 | Info | The same `docs/` is live on two hosts: Vercel (Production) and GitHub Pages (`main:/docs`, legacy build). Both serve the same `assets/app.js` today, but they can drift if one fails to deploy. | `gh api …/deployments` shows `Production`, `Preview` and `github-pages` at `a1ae649`. `https://anirudh763.github.io/leaseq/` returned 200, and its `assets/app.js` SHA-256 matches Vercel's (`1ab897bb…`). | AD-12 |
 | F15 | Info | Documentation drift: `handbook/DECISIONS.md` still says "Keep token persistence opt-in (sessionStorage)". The code keeps the token in memory only and deletes the legacy key. The previous ARCHITECTURE.md also cited `clock_timestamp()` for leases; the spine corrects this to `now()`. | `app.js:17-18` and `app.js:279`; `leaseq/queue.py:27-28`. | AD-10, AD-1 |
-| F16 | Medium | This was found in a code review for the spine, not on the live site. `/local-demo` is open to **every method** without a token. When `LEASEQ_DEMO_DATABASE_URL` is set, an unauthenticated `POST` can reset the demo database (`DROP SCHEMA`), enqueue jobs and complete them. The demo database is separate from the live queue. | `leaseq/security.py:102`, `leaseq/local_demo.py:196-198` and `:113`. | AD-5 |
+| F16 | Low | This was found in a code review for the spine, not on the live site. `/local-demo` is exempt from the bearer token for every method (`leaseq/security.py:102`). Mutations, including a reset that runs `DROP SCHEMA` on the dedicated demo database (`leaseq/local_demo.py:113`), are guarded only by request headers and a rate limit: a loopback `Host`, a matching `Origin`, and not `Sec-Fetch-Site: cross-site` (`leaseq/local_demo.py:170-185`). A non-browser client can set those headers if the API is reachable. The route is enabled only when `LEASEQ_DEMO_DATABASE_URL` is set. | Code review only. | AD-5 |
 | F17 | Low | This was found in a code review for the spine. The scheduler inserts jobs directly with the reserved key prefix `_leaseq_schedule/`, and only the HTTP layer rejects that prefix. If any other in-process caller of `queue.enqueue` used a matching key, `ON CONFLICT DO NOTHING` would drop the scheduled run without a trace. | `leaseq/scheduling.py:75-80`, `leaseq/api.py:255`. | AD-3 |
+| F18 | Medium | **"Express interest" opens a form that cannot submit anywhere.** The dialog states "Destination: not configured; no remote enrollment is available", yet it still offers "Submit interest" and "Save draft". | Seen on `#/settings` at 390 px: clicking the button opened the dialog with that text. The source is `leaseq/dashboard/assets/interest.js:7-21`. | AD-8 |
 
 Probes of `/leases`, `/dead-letter`, `/settings`, `/dashboard/`, `/docs` and `/openapi.json` by direct path return the Vercel 404 page. That is expected on static hosting. It counts as a finding (F2) only because the product itself links to some of these paths.
 
@@ -81,10 +82,10 @@ The BMAD party-mode scripts (`_bmad/`) are not installed in this repo, so the co
 ### How users can use this conveniently (ranked)
 
 1. **C1.** Show one honest state on the public site: "Simulator" (or "No API configured"), never "API unreachable". (F1)
-2. **C2.** Make every visible tab and link go somewhere different, or hide it. (F3, F2, F4)
+2. **C2.** Make every visible tab and link go somewhere different, or hide it. (F3, F2, F4, F18)
 3. **C3.** Show one synthetic label instead of five, and move method notes into a disclosure. (F7, F10)
 4. **C4.** Enable only the simulator actions that are valid right now, and make each one say what it did. (F5)
-5. **C5.** Keep an in-progress simulation across reload and Back. (F6)
+5. **C5.** Keep the simulation, running or finished, across reload. (F6)
 6. **C6.** Cut duplicate tab stops and give the brand link one target. (F11, F9)
 7. **C7.** Make every page follow the chosen theme. (F8)
 8. **C8.** Give maintainers a live smoke check after each deploy, and one host or a stated reason for two. (F12, F13, F14)
@@ -96,7 +97,7 @@ The BMAD party-mode scripts (`_bmad/`) are not installed in this repo, so the co
 | Empty simulator text, then enqueue | It accepts the input and enqueues a job (`1/0/0/0`) with no message. |
 | Huge text (12,000 characters typed) | `maxlength=10000` truncates the input to 10,000 with no message. Enqueue still works. |
 | Batch size 999 | It refuses, with "Choose a batch size from 1 to 10." Counts are unchanged. |
-| Batch size "abc" | `type=number` refuses the typing, and the field keeps its previous value. |
+| Batch size "abc" (typed from the keyboard) | The number field stays empty. Enqueue batch then shows "Choose a batch size from 1 to 10." |
 | `#/jobs/abc`, `#/jobs/0`, `#/jobs/99999999999999999999999` | Each shows "Invalid job ID", titled "Invalid job ID – LeaseQ". |
 | `#/app?mode=bogus` | It falls back to the simulator ("Jobs – LeaseQ"). |
 | `#jobs` (no slash), `#/landing` | "Not found", with a link to `#/jobs`. |
@@ -104,13 +105,13 @@ The BMAD party-mode scripts (`_bmad/`) are not installed in this repo, so the co
 | `#/app/jobs/5` | The title says "Job 5", but the simulator renders (F3). |
 | Refresh on a `#/…` route | The route is kept, because hash routing needs no server. |
 | Direct paths `/leases`, `/settings` | Vercel 404 page. |
-| Reload in the middle of a flow | The simulator state is lost (F6). |
+| Reload in the middle of a flow, or after it finishes | The simulator state is lost in both cases (F6). |
 | Back and Forward between simulator and Settings | Both work. URL and `<h1>` match each time. |
 | Offline after first visit | The landing and the simulator both reload from the service worker. |
 | 320 px | No horizontal scroll and 0 axe violations, on all 9 axe URLs in both themes. |
 | Dark mode | Applied on all pages except `cloud-sync.html` (F8). |
 | Reduced motion | 0 animated elements. |
-| Keyboard only | The full flow works. It takes 8 Tabs from the hero to Run, and focus lands on the `<h1>`. |
+| Keyboard only | Tested at 1440 px in light: the skip link, Tab order, Enter on the hero, Enter on Run, and the feedback dialog with Escape. At 390 px, the Tab order and the solid focus ring on the first 9 stops are the same. It takes 8 Tabs from the hero to Run, and focus lands on the `<h1>`. The other simulator actions were clicked with the mouse, not the keyboard. |
 
 ## Fix plan
 
@@ -129,15 +130,16 @@ Each slice ships alone, with a test that fails first, `python scripts/build_stat
 | S1 | When `STATIC_API_DISABLED` is set and no origin is entered, the status pill shows "Simulator" and never "API unreachable". | F1 | C1 | AD-8 |
 | S2 | On static builds, hide the `/docs` and `/openapi.json` links, or point them at REFERENCE.md. Build the profile links as `#/settings?profile=…`. Remove the `index.html` string-replace in `build_static_site.py`. | F2 | C2 | AD-8, AD-7 |
 | S3 | On static builds, hide the Jobs, Leases, New job and Dead letter tabs, and hide Overview, Workbench and Reports until an origin is set. Send every unknown live route to one simulator URL whose title matches its content. | F3, F4 | C2 | AD-8, AD-9 |
+| S3b | Hide "Express interest" while no endpoint is configured. | F18 | C2 | AD-8 |
 | S4 | Show one synthetic label. Move the method notes and the quick start into the existing Help disclosure. Separate the live-region parts. | F7, F10 | C3 | AD-9 |
 | S5 | Disable simulator actions that are invalid in the current state, and give each action a status message. | F5 | C4 | AD-9 |
-| S6 | Persist in-progress simulator state in `sessionStorage`, within the existing size bound, and restore it on reload. | F6 | C5 | AD-9, AD-6 |
+| S6 | Persist the simulator state, running or finished, in `sessionStorage` within the existing size bound, and restore it on reload. | F6 | C5 | AD-9, AD-6 |
 | S7 | Give the landing title as "LeaseQ" only. Keep one brand link target. Drop the second hero "Open simulator" tab stop or merge the two. Use a single `#/` link form. | F9, F11 | C6 | — |
 | S8 | Load `theme.js` and the theme tokens in `pages/cloud-sync.html`. | F8 | C7 | AD-7 |
 | S9 | Add `tests/e2e/smoke_live.e2e.js`, using the existing Playwright with no new dependency. Run it by hand or in a post-deploy job. Against `BASE_URL` (default `https://leaseq.vercel.app/`) it asserts: no console errors; every product-linked URL is non-404; correct MIME types and security headers; no "API unreachable" text; no duplicate title; and that `assets/app.js` matches `docs/assets/app.js` on main. | F12–F14 | C8 | AD-12 |
 | S10 | Deploy hygiene for the owner to decide: keep one static host or record why there are two; add a `favicon.ico` and `robots.txt`; tighten CSP in `vercel.json` to the policy the local API already uses. | F12–F14 | C8 | AD-12 |
 | S11 | Update DECISIONS.md so its token row matches AD-10. Docs only. | F15 | — | AD-10 |
-| S12 | The owner decides: either require the token for non-GET `/local-demo`, or keep the route open and limit it to loopback. Either way, add a sabotage entry in `tools/sabotage.py`. | F16 | — | AD-5 |
+| S12 | The owner decides: either require the bearer token for non-GET `/local-demo`, or keep the header-only guard and document it in AD-5. Either way, add a sabotage entry in `tools/sabotage.py`. | F16 | — | AD-5 |
 | S13 | Move the reserved-prefix check into `queue.enqueue`, or route scheduler inserts through it. This is a core queue change, so it needs the chaos run from CONTRIBUTING and the owner's approval. | F17 | — | AD-3 |
 
 **Out of scope:** any further change to queue semantics, the HTTP API or the sandbox. The live audit found nothing wrong with them. S12 and S13 come from code review and wait for the owner.

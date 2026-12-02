@@ -14,7 +14,7 @@ LeaseQ is a **database-centred transactional queue with a thin HTTP shell**. Pos
 | Bundled worker | `leaseq/worker.py` | HTTP API (claim and fail); domain core `queue.complete` over its own DB connection (finish) |
 | SDK workers | `leaseq/sdk.py`, `sdks/node/` | HTTP API only |
 | Operator dashboard | `leaseq/dashboard/` (vanilla JS) | HTTP API; simulator |
-| Static site | `docs/` (generated) | nothing at run time; no API |
+| Static site | `docs/` (generated) | nothing at run time; no default API, with an opt-in live API origin (AD-8) |
 | Recovery console | `frontend/` (React, built to `leaseq/console/`) and `leaseq/sandbox.py` with `leaseq/sandbox_runtime.py` | the sandbox gateway only |
 
 ## Boundaries and data flow
@@ -33,9 +33,10 @@ flowchart LR
     W["worker.py"]
     SDK["sdk.py / sdks/node workers"]
     GW["sandbox.py gateway 127.0.0.1:8765"]
-    RT["sandbox_runtime.py: owned DB, 4 workers"]
+    RT["sandbox_runtime.py: 4 workers"]
   end
   PG[("PostgreSQL: jobs, job_events, effects, schedules")]
+  SPG[("Per-run sandbox database")]
   Static --> Sim
   Dash --> Sim
   Dash -- "Bearer token, memory only" --> API
@@ -43,7 +44,7 @@ flowchart LR
   W -- "claim, fail over HTTP" --> API
   W -- "finish(): effect + token-checked complete, one txn" --> PG
   API --> Core --> PG
-  Console -- "run capability + X-LeaseQ-Sandbox" --> GW --> RT --> PG
+  Console -- "run capability + X-LeaseQ-Sandbox" --> GW --> RT --> SPG
 ```
 
 1. **Enqueue.** A producer posts `/jobs` with an `Idempotency-Key` header (`leaseq/api.py:253-256`). `queue.enqueue` inserts with `ON CONFLICT (idempotency_key) DO NOTHING` and returns the original job on a replay (`leaseq/queue.py:71`).
@@ -100,7 +101,7 @@ flowchart LR
 - **Rule:** `security.access` returns `token` for every request (`leaseq/security.py:98-106`) except these:
   - GET and HEAD on `PRODUCT_PATHS`, which serve the shell without job data;
   - `OPEN_PATHS` and everything under `/dashboard`;
-  - `/local-demo` for every method (`leaseq/security.py:102`), which is open to review, see AUDIT F16;
+  - `/local-demo` for every method (`leaseq/security.py:102`). Here the route's own header checks replace the token (`leaseq/local_demo.py:170-185`); see AUDIT F16;
   - GET on `/jobs` and `/stats` when `LEASEQ_PUBLIC_READ=1` (`leaseq/security.py:104`).
 
   Adding to this list is an architecture change. Middleware order is fixed in `leaseq/api.py:88-94`: telemetry, then headers, rate limit, auth, and body cap. A body is never parsed before auth.
@@ -115,7 +116,7 @@ flowchart LR
 - **Prevents:** the hosted site drifting from the served dashboard, and broken service-worker digests.
 - **Rule:** Edit `leaseq/dashboard/`, then run `python scripts/build_static_site.py`, which copies from `SOURCE` to `OUTPUT` (`scripts/build_static_site.py:16-17`). CI fails if `docs/` differs from the generated output (`.github/workflows/ci.yml:170-171`). Never edit `docs/` by hand. The dashboard stays framework-free, with no CDN and no build step.
 
-### AD-8: The static deploy has no default API, and its UI must say so [ADOPTED; partly violated, see AUDIT.md]
+### AD-8: The static deploy has no default API, and its UI must say so [ADOPTED from the AGENTS.md owner rules; the live site violates it, see AUDIT.md]
 - **Binds:** `app.js` routes and chrome when `STATIC_API_DISABLED` (`leaseq/dashboard/assets/app.js:44`).
 - **Prevents:** a public page that shows live-API states, links or controls that cannot work there.
 - **Rule:** When `leaseq-api-base` is `none`, the page starts in the simulator with no API. A live API is opt-in: the person enters an origin, and only that origin persists (`leaseq/dashboard/assets/app.js:36-43`). Until then:
