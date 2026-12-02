@@ -294,6 +294,9 @@ async function checkLanding(page, width, theme) {
     assert.equal(readiness.ready,true,JSON.stringify(readiness));
     await context.setOffline(true);
     await page.goto(base + '#/app?mode=simulator', { waitUntil: 'domcontentloaded' });
+    // Start this offline check from the default text: reload now keeps the
+    // tab's simulation (AUDIT S6), and earlier steps changed its text.
+    await page.evaluate(()=>sessionStorage.removeItem('leaseq:simulator:v1'));
     await page.reload({waitUntil:'domcontentloaded'});
     await page.getByRole('heading',{name:'Browser Simulator'}).waitFor();
     await page.getByRole('button',{name:'Run complete recovery sequence'}).click();
