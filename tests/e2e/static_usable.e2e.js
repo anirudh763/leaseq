@@ -315,10 +315,9 @@ async function check(name, fn) {
         if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
         const p = new URL(route.request().url()).pathname;
         if (['/healthz', '/livez', '/readyz'].includes(p)) {
-          if (slow && p === '/livez') await new Promise((r) => setTimeout(r, 4000));
+          if (slow && p === '/healthz') await new Promise((r) => setTimeout(r, 3500));
           return route.fulfill({ status: 200, headers: cors, body: '{"ok":true,"status":"ok","version":"stub"}' });
         }
-        if (slow && p === '/auth/check') await new Promise((r) => setTimeout(r, 2500));
         if (reject) return route.fulfill({ status: 401, headers: cors, body: '{"detail":"authentication required"}' });
         if (p === '/auth/check') return route.fulfill({ status: 200, headers: cors, body: '{"ok":true}' });
         if (p === '/jobs') return route.fulfill({ status: 200, headers: cors, body: '{"jobs":[],"items":[],"next_cursor":null}' });
@@ -337,12 +336,14 @@ async function check(name, fn) {
       const draft = c.page.locator('#wc-text');
       await draft.waitFor({ timeout: 5000 });
       await draft.fill('PRIVATE_SUBMIT_DRAFT');
-      await draft.focus();
       reject = true;
+      // Enter in the job key submits while /healthz is still pending; POST /jobs answers 401.
+      await c.page.locator('#job-key').fill('PRIVATE_JOB_KEY');
+      await c.page.locator('#job-key').press('Enter');
       await c.page.waitForFunction(() => /rejected the API token/.test(document.body.innerText), null, { timeout: 15000 });
       await c.page.waitForFunction(() => !/Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 15000 });
       await c.page.waitForTimeout(500);
-      const left = await c.page.evaluate(() => [...document.querySelectorAll('#view input, #view textarea')].map((n) => n.value).filter((v) => v.includes('PRIVATE_SUBMIT_DRAFT')));
+      const left = await c.page.evaluate(() => [...document.querySelectorAll('#view input, #view textarea')].map((n) => n.value).filter((v) => /PRIVATE_(SUBMIT_DRAFT|JOB_KEY)/.test(v)));
       assert.deepEqual(left, [], 'a 401 clears the private draft even while a recheck is running');
       await c.context.close();
     });
