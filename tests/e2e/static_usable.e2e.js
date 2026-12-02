@@ -233,6 +233,45 @@ async function check(name, fn) {
       assert.equal(await page.locator('.workbench-tabs').count(), 0);
     });
 
+    await check('mode=live without an API renders no live shell (jobs and overview)', async () => {
+      await open(page, '#/app?mode=live');
+      assert.equal(await page.locator('#refresh-jobs').count(), 0, 'no dead Refresh button');
+      assert.doesNotMatch(await page.locator('#view').innerText(), /Jobs appear here when the API answers again/);
+      await open(page, '#/overview?mode=live');
+      assert.equal(new URL(page.url()).hash, '#/overview?mode=live');
+      await page.getByRole('heading', { name: 'No API on this site' }).waitFor({ timeout: 5000 });
+      assert.equal(await page.getByRole('link', { name: 'Open isolated PostgreSQL demo' }).count(), 0);
+    });
+
+    await check('a corrected origin updates pill, API address and nav in place, matching a reload', async () => {
+      const c = await fresh({}, true);
+      const api = 'http://127.0.0.1:4603';
+      await c.context.route(api + '/**', (route) => {
+        const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Content-Type': 'application/json' };
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        const ok = ['/healthz', '/livez', '/readyz'].includes(new URL(route.request().url()).pathname);
+        return route.fulfill({ status: ok ? 200 : 401, headers: cors, body: ok ? '{"ok":true,"version":"stub"}' : '{"detail":"authentication required"}' });
+      });
+      await open(c.page, '#/settings');
+      const state = async () => ({
+        pill: (await c.page.locator('#conn-status').innerText()).trim(),
+        address: (await c.page.locator('dt', { hasText: 'API address' }).locator('xpath=following-sibling::dd[1]').innerText()).trim(),
+        nav: (await c.page.locator('#rail [data-nav] a').filter({ visible: true }).allInnerTexts()).map((t) => t.trim()),
+      });
+      await c.page.locator('#api-origin-input').fill(api);
+      await c.page.getByRole('button', { name: 'Use Live API origin' }).click();
+      await c.page.waitForFunction(() => localStorage.getItem('leaseq:api-origin:v1'), null, { timeout: 10000 });
+      await c.page.waitForFunction(() => !/Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 10000 });
+      const inPlace = await state();
+      assert.equal(inPlace.address, api);
+      assert.deepEqual(inPlace.nav, ['Overview', 'Workbench', 'Reports', 'Settings']);
+      assert.ok(!['No API', 'Simulator', 'API unreachable'].includes(inPlace.pill), JSON.stringify(inPlace));
+      await c.page.reload({ waitUntil: 'networkidle' });
+      await c.page.waitForFunction(() => !/Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 10000 });
+      assert.deepEqual(await state(), inPlace, 'no reload needed');
+      await c.context.close();
+    });
+
     await check('Settings does not describe the static host as an API', async () => {
       await open(page, '#/settings');
       const text = await page.locator('#view').innerText();

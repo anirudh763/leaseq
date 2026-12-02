@@ -643,8 +643,11 @@ function renderView(moveFocus) {
                   notfound: viewNotFound, invalidid: viewInvalidId }[app.route.name];
   const demo = demoWorkspace();
   const content = demo ? app.localDemo ? viewLocalPostgresDemo() : [h1(screenTitle()), el('p', { id: 'demo-unavailable', role: 'status', text: app.apiAvailability === 'unknown' ? 'Checking availability of the isolated PostgreSQL demo…' : 'The isolated PostgreSQL demo is unavailable here. Connect to an authorized API in Settings, or use the browser simulator.' }), el('a', { href: '#/app?mode=simulator', text: 'Open browser simulator' })] : build();
-  view.replaceChildren(...content.filter((n) => n !== null && n !== undefined && n !== ""));
+  // Live mode on a site with no API: one notice instead of a live shell with dead controls.
+  const noApiShell = noApi() && app.mode === "live" && ["jobs", "submit", "operations", "overview", "reports", "system"].includes(app.route.name);
+  view.replaceChildren(...(noApiShell ? [h1(screenTitle()), connectionNotice("")] : content).filter((n) => n !== null && n !== undefined && n !== ""));
   if (app.route.canonical) view.querySelector('h1').textContent = screenTitle();
+  if (noApiShell) { app.view = app.route.name; if (moveFocus) { window.scrollTo(0, 0); focusH1(); } return; }
   if (!noApi() && (app.route.canonical === 'workbench' || (!app.route.canonical && !simulatorRoute && !app.demo && ['jobs','job','operations','submit'].includes(app.route.name)))) view.querySelector('h1').after(workbenchTabs());
   if (demo) renderLocalPostgresDemo();
   if (app.route.name === 'overview') renderOverviewStatus();
@@ -967,7 +970,7 @@ function connectionNotice(what) {
                       "(it keeps the token in memory only, so a reload or Forget token removes it)." }),
       el("p", {}, el("a", { href: "#/connection", text: "Go to Settings to enter the token" })));
   }
-  if (app.conn === "offline" && noApi()) {
+  if (noApi()) {
     return el("section", { class: "notice", "aria-labelledby": "notice-title", id: "conn-notice" },
       el("h2", { id: "notice-title", text: "No API on this site" }),
       el("p", { text: "This public site runs the browser simulator only. To use Live mode, enter your API origin in Settings." }),
@@ -1927,7 +1930,7 @@ function viewConnection() {
       if(!raw&&STATIC_API_DISABLED&&!app.apiOrigin)throw new Error("Enter an API origin, for example https://your-api.example.");
       if(raw){let parsed;try{parsed=new URL(raw);}catch{throw new Error("Enter a full origin, for example https://your-api.example.");}if(parsed.username||parsed.password||parsed.pathname!=="/"||parsed.search||parsed.hash)throw new Error("Enter an origin only: scheme and host, with no path, query, credentials or fragment.");if(parsed.protocol!=="https:"&&!(parsed.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(parsed.hostname)))throw new Error("Use HTTPS for remote APIs; HTTP is allowed only on loopback.");next=parsed.origin;}
       else next=STATIC_API_DISABLED?null:location.origin;
-      if(next!==app.apiOrigin){app.authGen+=1;app.authPending=null;if(app.token){app.token=null;clearSensitive();setConn("unknown");showBanner("The API target changed; the in-memory bearer token was cleared. Enter a token for the new origin.",false);}try{if(next)localStorage.setItem("leaseq:api-origin:v1",next);else localStorage.removeItem("leaseq:api-origin:v1");}catch{throw new Error("Browser storage is unavailable; the API origin was not changed.");}app.apiOrigin=next;app.apiAvailability=next?"unknown":"unavailable";app.modeUserChoice=true;app.mode=next?"live":"simulator";syncModeChrome();if(next)await loadVersion();else{stopPolling();setConn("offline");renderView(false);}}
+      if(next!==app.apiOrigin){app.authGen+=1;app.authPending=null;if(app.token){app.token=null;clearSensitive();setConn("unknown");showBanner("The API target changed; the in-memory bearer token was cleared. Enter a token for the new origin.",false);}try{if(next)localStorage.setItem("leaseq:api-origin:v1",next);else localStorage.removeItem("leaseq:api-origin:v1");}catch{throw new Error("Browser storage is unavailable; the API origin was not changed.");}app.apiOrigin=next;app.apiAvailability=next?"unknown":"unavailable";app.modeUserChoice=true;app.mode=next?"live":"simulator";syncModeChrome();if(next){setConn("unknown");await loadVersion();if(app.apiOrigin===next){renderView(false);$("api-origin-input")?.focus();}}else{stopPolling();setConn("offline");renderView(false);}}
       error.textContent="";
     }catch(e){error.textContent=e.message||"The Live API origin is invalid.";}
   });
@@ -2425,6 +2428,8 @@ async function loadVersion() {
       app.apiAvailability = "available";
       if (response.body.version) { app.version = String(response.body.version); $("version").textContent = `leaseq ${app.version}`; if ($("conn-version")) $("conn-version").textContent = app.version; }
       syncModeChrome();
+      // Settings polls only with a token; probe once so its status settles instead of "Checking".
+      if (app.mode === "live" && app.route.canonical === "settings" && !app.token && app.conn === "unknown") await probe();
       if (app.mode === "live" && app.route.name !== "landing") pollNow();
       return;
     }
