@@ -164,7 +164,8 @@ async function checkLanding(page, width, theme) {
   await page.waitForURL(url => {
     const [route, query] = url.hash.split('?');
     const params = new URLSearchParams(query);
-    return route === '#/app' && params.get('mode') === 'simulator' && params.get('run') === '1';
+    // The hero link runs the sequence once, then drops run=1 so a reload keeps the simulation.
+    return route === '#/app' && params.get('mode') === 'simulator' && !params.has('run');
   });
   await page.getByRole('heading', { name: 'Browser Simulator', exact: true }).waitFor();
   await page.locator('#simulator-status').getByText(/done; attempt 2 of 3/).waitFor();
@@ -279,6 +280,9 @@ async function checkLanding(page, width, theme) {
     await interestPage.locator('#interest-email').fill('receiver@example.test');
     await interestPage.locator('#interest-size').selectOption({label:'2–5'});
     await interestPage.locator('#interest-use').fill('Verify explicit local receipt');
+    await interestPage.locator('#interest-save-draft').click();
+    await interestPage.getByText(/Draft saved on this browser only/).waitFor();
+    assert.equal(receiverBodies.length,0);
     await interestPage.locator('#interest-submit').click();
     await interestPage.getByText(/configured endpoint confirmed receipt/).waitFor({timeout:10000}).catch(async()=>{throw new Error(JSON.stringify({destination:await interestPage.locator('#interest-destination').textContent(),status:await interestPage.locator('#interest-status').textContent(),receiverBodies}));});
     assert.equal(receiverBodies.length,1);

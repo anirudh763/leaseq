@@ -125,12 +125,12 @@ flowchart LR
   - the page shows no "API unreachable" state;
   - it links to no same-origin server path such as `/docs`, `/openapi.json` or `/settings?…`.
 
-  `build_static_site.py` rewrites only the `index.html` link (`scripts/build_static_site.py:60-63`). Anything that `app.js` builds must check the flag itself, through `noApi()` (`leaseq/dashboard/assets/app.js:51`); `simulatorOnly()` routes live-only hashes to the simulator (`leaseq/dashboard/assets/app.js:530`).
+  `build_static_site.py` rewrites only the `index.html` link (`scripts/build_static_site.py:60-63`). Anything that `app.js` builds must check the flag itself, through `noApi()` (`leaseq/dashboard/assets/app.js:51`); `simulatorOnly()` routes live-only hashes to the simulator (`leaseq/dashboard/assets/app.js:533`).
 
 ### AD-9: The simulator never calls the API [ADOPTED]
 - **Binds:** `leaseq/dashboard/assets/simulator.js` and every view that renders simulator state.
 - **Prevents:** synthetic results being mistaken for queue evidence, and simulator traffic reaching a live API.
-- **Rule:** The simulator is an in-memory model with virtual time and no network calls (`leaseq/dashboard/assets/simulator.js:2`). Its screens carry one synthetic label, the "Browser Simulator" heading (`leaseq/dashboard/assets/app.js:904`). Simulator output is never sent to the API.
+- **Rule:** The simulator is an in-memory model with virtual time and no network calls (`leaseq/dashboard/assets/simulator.js:2`). Its screens carry one synthetic label, the "Browser Simulator" heading (`leaseq/dashboard/assets/app.js:914`). Simulator output is never sent to the API.
 
 ### AD-10: The API bearer token lives in page memory only [ADOPTED]
 - **Binds:** dashboard auth code and any future UI.

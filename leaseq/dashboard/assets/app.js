@@ -297,7 +297,7 @@ function syncModeChrome() {
   const state = app.conn;
   const localDemo = app.localDemo && (demoWorkspace() || app.route.name === 'overview' || app.route.name === 'reports' && reportSource() === 'demo');
   const s = $("conn-status");
-  const text = !localDemo && noApi() ? "Simulator" : localDemo ? (app.localDemoError ? "Demo disconnected" : "Demo connected") : { unknown: "Checking connection", token: "Connected with token", public: "Reading without token",
+  const text = !localDemo && noApi() ? (app.mode === "live" ? "No API" : "Simulator") : localDemo ? (app.localDemoError ? "Demo disconnected" : "Demo connected") : { unknown: "Checking connection", token: "Connected with token", public: "Reading without token",
                  "needs-token": "Not connected", offline: "API unreachable" }[state];
   const connected = localDemo ? !app.localDemoError : state === "token" || state === "public";
   const checking = !localDemo && state === "unknown";
@@ -510,6 +510,9 @@ function onLocationChange() {
     app.simulator = LeaseQSimulator.runRecovery(DEFAULT_SIM_TEXT);
     app.simulation = LeaseQSimulator.persistable(app.simulator);
     try { sessionStorage.setItem("leaseq:guest-simulation:v1", JSON.stringify(app.simulation)); } catch { /* The running simulator keeps the result in memory. */ }
+    // Run once: a reload must keep the simulation, not start it again.
+    history.replaceState(null, "", location.pathname + location.search + SIMULATOR_HASH);
+    app.routeKey = SIMULATOR_HASH;
   }
   if (app.route.name === "landing" || app.demo) stopPolling();
   else if (!document.hidden) startPolling();
@@ -642,7 +645,7 @@ function renderView(moveFocus) {
   const content = demo ? app.localDemo ? viewLocalPostgresDemo() : [h1(screenTitle()), el('p', { id: 'demo-unavailable', role: 'status', text: app.apiAvailability === 'unknown' ? 'Checking availability of the isolated PostgreSQL demo…' : 'The isolated PostgreSQL demo is unavailable here. Connect to an authorized API in Settings, or use the browser simulator.' }), el('a', { href: '#/app?mode=simulator', text: 'Open browser simulator' })] : build();
   view.replaceChildren(...content.filter((n) => n !== null && n !== undefined && n !== ""));
   if (app.route.canonical) view.querySelector('h1').textContent = screenTitle();
-  if (app.route.canonical === 'workbench' || (!app.route.canonical && !simulatorRoute && !app.demo && ['jobs','job','operations','submit'].includes(app.route.name))) view.querySelector('h1').after(workbenchTabs());
+  if (!noApi() && (app.route.canonical === 'workbench' || (!app.route.canonical && !simulatorRoute && !app.demo && ['jobs','job','operations','submit'].includes(app.route.name)))) view.querySelector('h1').after(workbenchTabs());
   if (demo) renderLocalPostgresDemo();
   if (app.route.name === 'overview') renderOverviewStatus();
   if (app.route.name === 'reports') renderReports();
@@ -848,6 +851,13 @@ function simulatorControls() {
     section.querySelector("#simulator-run-recovery").disabled=model.paused;
     error.textContent="";
   };
+  // A step can disable or remove its own button; move focus to the next usable step instead of the page body.
+  const keepFocus=(button)=>{
+    if(button.isConnected&&!button.disabled)return;
+    const steps=[...section.querySelectorAll("[data-sim-action]")],at=steps.indexOf(button);
+    const next=(button.dataset.simReplay?section.querySelector("[data-sim-replay]:not([disabled])"):null)||steps.slice(at+1).concat(steps).find((b)=>!b.disabled);
+    (next||section.querySelector("#simulator-reset"))?.focus();
+  };
   section.addEventListener("click",(event)=>{
     const button=event.target.closest("button");if(!button)return;
     try{
@@ -869,8 +879,8 @@ function simulatorControls() {
       else if(action==="fail")LeaseQSimulator.fail(model,job?.token,job?.worker);
       else if(action==="replay")LeaseQSimulator.replay(model,1);
       else if(button.dataset.simReplay)LeaseQSimulator.replay(model,1,Number(button.dataset.simReplay));
-      sync();
-    }catch(e){sync();error.textContent=e.message||"The simulator could not perform that step.";}
+      sync();keepFocus(button);
+    }catch(e){sync();keepFocus(button);error.textContent=e.message||"The simulator could not perform that step.";}
   });
   sync();
   return section;
@@ -956,6 +966,12 @@ function connectionNotice(what) {
       el("p", { text: `${what} This server needs its API token, and this page holds none ` +
                       "(it keeps the token in memory only, so a reload or Forget token removes it)." }),
       el("p", {}, el("a", { href: "#/connection", text: "Go to Settings to enter the token" })));
+  }
+  if (app.conn === "offline" && noApi()) {
+    return el("section", { class: "notice", "aria-labelledby": "notice-title", id: "conn-notice" },
+      el("h2", { id: "notice-title", text: "No API on this site" }),
+      el("p", { text: "This public site runs the browser simulator only. To use Live mode, enter your API origin in Settings." }),
+      el("p", {}, el("a", { href: SIMULATOR_HASH, text: "Open the simulator" }), " · ", el("a", { href: "#/settings", text: "Settings" })));
   }
   if (app.conn === "offline") {
     return el("section", { class: "notice", "aria-labelledby": "notice-title", id: "conn-notice" },
@@ -1865,12 +1881,14 @@ function table(head, rows, label) { return el("div", { class: "table-wrap", tabi
 
 function viewConnection() {
   const origin = app.apiOrigin || window.location.origin;
+  // The static host is not an API; examples use a placeholder until an origin is entered.
+  const shownOrigin = noApi() ? "https://your-api.example" : origin;
   const statusText = {
     unknown: "Checking…",
     token: "Connected. The server accepted the token in this page's memory.",
     public: "Reading without a token (the server runs with LEASEQ_PUBLIC_READ=1). Submit, requeue and cancel still need the token.",
     "needs-token": "Not connected: this server needs the API token to read jobs.",
-    offline: "The API does not answer. Start it with scripts/up.sh (Docker Compose) or uvicorn leaseq.api:app.",
+    offline: noApi() ? "This site has no API. Enter your API origin below to connect one." : "The API does not answer. Start it with scripts/up.sh (Docker Compose) or uvicorn leaseq.api:app.",
   }[app.conn];
 
   let tokenPart;
@@ -1905,7 +1923,8 @@ function viewConnection() {
   apiOriginForm.addEventListener("submit", async (event) => {
     event.preventDefault(); const error=$("api-origin-error"), raw=apiOriginInput.value.trim(); let next=null;
     try {
-      if(raw){const parsed=new URL(raw);if(parsed.username||parsed.password||parsed.pathname!=="/"||parsed.search||parsed.hash)throw new Error("Enter an origin only: scheme and host, with no path, query, credentials or fragment.");if(parsed.protocol!=="https:"&&!(parsed.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(parsed.hostname)))throw new Error("Use HTTPS for remote APIs; HTTP is allowed only on loopback.");next=parsed.origin;}
+      if(!raw&&STATIC_API_DISABLED&&!app.apiOrigin)throw new Error("Enter an API origin, for example https://your-api.example.");
+      if(raw){let parsed;try{parsed=new URL(raw);}catch{throw new Error("Enter a full origin, for example https://your-api.example.");}if(parsed.username||parsed.password||parsed.pathname!=="/"||parsed.search||parsed.hash)throw new Error("Enter an origin only: scheme and host, with no path, query, credentials or fragment.");if(parsed.protocol!=="https:"&&!(parsed.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(parsed.hostname)))throw new Error("Use HTTPS for remote APIs; HTTP is allowed only on loopback.");next=parsed.origin;}
       else next=STATIC_API_DISABLED?null:location.origin;
       if(next!==app.apiOrigin){app.authGen+=1;app.authPending=null;if(app.token){app.token=null;clearSensitive();setConn("unknown");showBanner("The API target changed; the in-memory bearer token was cleared. Enter a token for the new origin.",false);}try{if(next)localStorage.setItem("leaseq:api-origin:v1",next);else localStorage.removeItem("leaseq:api-origin:v1");}catch{throw new Error("Browser storage is unavailable; the API origin was not changed.");}app.apiOrigin=next;app.apiAvailability=next?"unknown":"unavailable";app.modeUserChoice=true;app.mode=next?"live":"simulator";syncModeChrome();if(next)await loadVersion();else{stopPolling();setConn("offline");renderView(false);}}
       error.textContent="";
@@ -1950,7 +1969,7 @@ function viewConnection() {
     el("section", { class: "panel", "aria-labelledby": "st-title" },
       el("div", { class: "panel-body" }, el("h2", { id: "st-title", text: "Status" }),
         el("dl", { class: "fields" },
-          el("dt", { text: "API address" }), el("dd", {}, el("code", { text: origin })),
+          el("dt", { text: "API address" }), el("dd", {}, el("code", { text: noApi() ? "None on this site" : origin })),
           el("dt", { text: "Server version" }), el("dd", { id: "conn-version", text: app.version || "unknown" }),
           el("dt", { text: "Connection" }), el("dd", { id: "conn-detail", text: statusText }))))),
     el("details", { class: "panel guide" },
@@ -1963,10 +1982,10 @@ function viewConnection() {
         el("h3", { text: "Submit a job and read it back" }),
         el("pre", { class: "cmd", tabindex: "0", "aria-label": "Example commands" },
           el("code", { text: `export LEASEQ_API_TOKEN=...   # from .env\n` +
-            `curl -s -X POST ${origin}/jobs \\\n  -H "Authorization: Bearer $LEASEQ_API_TOKEN" \\\n` +
+            `curl -s -X POST ${shownOrigin}/jobs \\\n  -H "Authorization: Bearer $LEASEQ_API_TOKEN" \\\n` +
             `  -H "Idempotency-Key: my-first-job" -H "Content-Type: application/json" \\\n` +
             `  -d '{"kind": "word_count", "payload": {"text": "to be or not to be"}}'\n\n` +
-            `curl -s ${origin}/jobs/1 -H "Authorization: Bearer $LEASEQ_API_TOKEN"` })),
+            `curl -s ${shownOrigin}/jobs/1 -H "Authorization: Bearer $LEASEQ_API_TOKEN"` })),
         el("h3", { text: "Endpoints" }),
         table(["Method", "Path", "What it does", "Token"], ep, "Endpoints, scrolls sideways"),
         el("h3", { text: "Error answers" }),
@@ -2020,7 +2039,7 @@ async function submitToken(e) {
 function viewNotFound() {
   return [h1("Not found"),
           el("p", { class: "lede", text: "There is no screen at this address." }),
-          el("p", {}, el("a", { href: "#/jobs", text: "Go to Jobs" }))];
+          el("p", {}, noApi() ? el("a", { href: "#/", text: "Go to Home" }) : el("a", { href: "#/jobs", text: "Go to Jobs" }))];
 }
 
 function viewInvalidId() {

@@ -36,11 +36,12 @@ async function check(name, fn) {
   const axeSource = fs.readFileSync(require.resolve('axe-core'), 'utf8');
   const browser = await chromium.launch({ headless: true });
   const errors = [];
-  const fresh = async (options = {}) => {
+  // apiFixture: this context talks to the fixture API, whose 401/404 answers the browser logs as resource errors.
+  const fresh = async (options = {}, apiFixture = false) => {
     const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1440, height: 900 }, ...options });
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(String(e)));
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
+    page.on('console', (m) => { if (m.type() === 'error' && !(apiFixture && /^Failed to load resource: the server responded with a status of (?:401|404)/.test(m.text()))) errors.push(`console: ${m.text()}`); });
     return { context, page };
   };
   const open = async (page, hash) => { await page.goto(base + hash, { waitUntil: 'networkidle' }); await page.waitForTimeout(150); };
@@ -174,6 +175,91 @@ async function check(name, fn) {
       assert.deepEqual(row.slice(0, 4), ['1', 'leased', '1 of 3', 'worker-a']);
       await page.locator('[data-sim-action="complete"]').click();
       assert.match(await page.locator('#simulator-last').innerText(), /completed|done/i);
+    });
+
+    await check('F6: homepage link, then a second job leased to worker-b, survives reload and Back/Forward', async () => {
+      const c = await fresh();
+      const rows = () => c.page.$$eval('#simulator-jobs tbody tr', (trs) => trs.map((tr) => [...tr.cells].map((td) => td.textContent.trim())));
+      await open(c.page, '');
+      await c.page.locator('.hero').getByRole('link', { name: 'Open simulator', exact: true }).click();
+      await c.page.locator('#simulator-status').getByText(/done; attempt 2 of 3/).waitFor({ timeout: 5000 });
+      assert.equal(new URL(c.page.url()).hash, SIM, 'run=1 is dropped after it runs');
+      await c.page.locator('[data-sim-action="enqueue"]').click();
+      await c.page.locator('[data-sim-action="claim-b"]').click();
+      const before = await rows();
+      assert.deepEqual(before.map((r) => r.slice(0, 4)), [['2', 'leased', '1 of 3', 'worker-b'], ['1', 'done', '2 of 3', '—']]);
+      await c.page.reload({ waitUntil: 'networkidle' });
+      assert.deepEqual(await rows(), before, 'reload keeps both rows');
+      await c.page.getByRole('link', { name: 'Settings', exact: true }).first().click();
+      await c.page.waitForURL((u) => u.hash === '#/settings');
+      await c.page.goBack(); await c.page.waitForURL((u) => u.hash === SIM);
+      assert.deepEqual(await rows(), before, 'Back keeps both rows');
+      await c.page.goForward(); await c.page.waitForURL((u) => u.hash === '#/settings');
+      await c.page.goto(base + SIM, { waitUntil: 'networkidle' });
+      assert.deepEqual(await rows(), before, 'a direct link keeps both rows');
+      await c.context.close();
+    });
+
+    await check('focus after Enter on Claim, Fail and Replay stays on a visible control, and Tab moves on', async () => {
+      const c = await fresh();
+      await open(c.page, SIM);
+      const where = () => c.page.evaluate(() => { const a = document.activeElement; const r = a.getBoundingClientRect(); return { tag: a.tagName, id: a.id, action: a.dataset.simAction || a.dataset.simReplay || '', disabled: !!a.disabled, visible: r.width > 0 && r.height > 0 }; });
+      const press = async (selector, label) => {
+        await c.page.locator(selector).focus(); await c.page.keyboard.press('Enter');
+        const after = await where();
+        assert.equal(after.tag, 'BUTTON', `${label}: ${JSON.stringify(after)}`);
+        assert.equal(after.disabled, false, label); assert.equal(after.visible, true, label);
+        await c.page.keyboard.press('Tab');
+        const next = await where();
+        assert.notEqual(next.tag, 'BODY', `${label}: Tab from ${JSON.stringify(after)}`); assert.equal(next.visible, true, `${label}: Tab target visible`);
+        return after;
+      };
+      await c.page.locator('[data-sim-action="enqueue"]').click();
+      for (let i = 0; i < 3; i++) {
+        const afterClaim = await press('[data-sim-action="claim-a"]', 'Claim');
+        assert.ok(afterClaim.action, 'Claim leaves focus on a simulator step');
+        await press('[data-sim-action="fail"]', 'Fail');
+        if (i < 2) for (let s = 0; s < 6; s++) await c.page.locator('[data-sim-action="advance"]').click();
+      }
+      await press('[data-sim-replay="1"]', 'Replay');
+      await c.context.close();
+    });
+
+    await check('mode=live without an API shows one honest state', async () => {
+      await open(page, '#/app?mode=live');
+      assert.equal((await page.locator('#conn-status').innerText()).trim(), 'No API');
+      await page.getByRole('heading', { name: 'No API on this site' }).waitFor({ timeout: 5000 });
+      assert.doesNotMatch(await page.locator('body').innerText(), /API unreachable|tries again|Trying again|retries every/);
+      assert.equal(await page.locator('.workbench-tabs').count(), 0);
+    });
+
+    await check('Settings does not describe the static host as an API', async () => {
+      await open(page, '#/settings');
+      const text = await page.locator('#view').innerText();
+      assert.doesNotMatch(text, /The API does not answer/);
+      assert.doesNotMatch(text, new RegExp(`curl[^\n]*127\\.0\\.0\\.1:${PORT}`));
+    });
+
+    await check('API origin: plain messages for empty, abc and wrong scheme, then recovery when corrected', async () => {
+      const c = await fresh({}, true);
+      await open(c.page, '#/settings');
+      const submit = async (value) => { await c.page.locator('#api-origin-input').fill(value); await c.page.getByRole('button', { name: 'Use Live API origin' }).click(); return c.page.locator('#api-origin-error').innerText(); };
+      assert.match(await submit(''), /Enter an API origin/);
+      const abc = await submit('abc'); assert.match(abc, /full origin/); assert.doesNotMatch(abc, /construct/);
+      assert.match(await submit('ftp://example.test'), /HTTPS/);
+      assert.match(await submit('http://example.test'), /HTTPS/);
+      assert.equal(await c.page.evaluate(() => localStorage.getItem('leaseq:api-origin:v1')), null, 'invalid origins are not stored');
+      assert.equal(await submit(base.slice(0, -1)), '');
+      await open(c.page, '#/app?mode=live');
+      await c.page.waitForFunction(() => /Live API/.test(document.querySelector('#mode-label')?.textContent || ''), null, { timeout: 10000 });
+      assert.notEqual((await c.page.locator('#conn-status').innerText()).trim(), 'No API');
+      assert.equal(await c.page.getByRole('heading', { name: 'No API on this site' }).count(), 0);
+      await c.context.close();
+    });
+
+    await check('not found leads home', async () => {
+      await open(page, '#/nope');
+      assert.equal(await page.getByRole('link', { name: 'Go to Home' }).getAttribute('href'), '#/');
     });
 
     await check('F9: landing title is LeaseQ', async () => {
