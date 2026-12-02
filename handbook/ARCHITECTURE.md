@@ -14,7 +14,7 @@ LeaseQ is a **database-centred transactional queue with a thin HTTP shell**. Pos
 | Bundled worker | `leaseq/worker.py` | HTTP API (claim and fail); domain core `queue.complete` over its own DB connection (finish) |
 | SDK workers | `leaseq/sdk.py`, `sdks/node/` | HTTP API only |
 | Operator dashboard | `leaseq/dashboard/` (vanilla JS) | HTTP API; simulator |
-| Static site | `docs/` (generated) | nothing at run time; no default API, with an opt-in live API origin (AD-8) |
+| Static site | `docs/`: the UI part is generated (AD-7); `hosting.md`, `cloudflared.example.yml` and `bench/` are maintained by hand | no default network peer. Three opt-in calls exist: a live API origin the person enters (AD-8), Supabase sync (`leaseq/dashboard/assets/sync.js:46`) and the waitlist POST when an endpoint is configured (`leaseq/dashboard/assets/interest.js:48`) |
 | Recovery console | `frontend/` (React, built to `leaseq/console/`) and `leaseq/sandbox.py` with `leaseq/sandbox_runtime.py` | the sandbox gateway only |
 
 ## Boundaries and data flow
@@ -57,7 +57,7 @@ flowchart LR
 
 | Boundary | Who is trusted | Enforced at |
 |---|---|---|
-| Internet to the static site | nobody: no default API, no secrets, no server; a live API only by user-entered origin | `scripts/build_static_site.py:64` sets `leaseq-api-base` to `none` |
+| Internet to the static site | nobody: no default API, no secrets, no server. Outbound calls happen only after the person opts in: a live API origin, Supabase sync (`leaseq/dashboard/assets/sync.js:46`), or a waitlist endpoint (`leaseq/dashboard/assets/interest.js:48`, empty by default at `leaseq/dashboard/index.html:24`) | `scripts/build_static_site.py:64` sets `leaseq-api-base` to `none` |
 | Operator to the HTTP API | holder of the one shared bearer token | `leaseq/security.py:61-62` (constant-time compare), `:83-106` (default-deny paths) |
 | API to PostgreSQL | the API process and the bundled worker hold queue database credentials. The opt-in demo uses its own database (`LEASEQ_DEMO_DATABASE_URL`, `leaseq/api.py:67`). The sandbox holds an admin role that creates and drops run databases (`leaseq/sandbox_runtime.py:30`). | `leaseq/db.py:18-25`; `leaseq/worker.py:96-107` |
 | SDK worker to the API | token holder, HTTP only, no DB access | `leaseq/sdk.py:103-105` |
@@ -74,9 +74,10 @@ flowchart LR
 ### AD-2: The lease token fences every worker write [ADOPTED]
 - **Binds:** `queue.complete`, `queue.fail`, `queue.heartbeat`, and any new worker-side transition on a leased job.
 - **Prevents:** a stale worker completing a job that was reclaimed (the "zombie completion").
-- **Rule:** Every write a worker makes to a leased row matches the current `lease_token` (`leaseq/queue.py:129`, `:153`, `:172`). Only two paths may change a leased row without the token:
+- **Rule:** Every write a worker makes to a leased row matches the current `lease_token` (`leaseq/queue.py:129`, `:153`, `:172`). Only three paths may change a leased row without the token:
   - operator cancel (`leaseq/queue.py:368`);
-  - reclaim of an expired lease inside `claim` (`leaseq/queue.py:105`, `:112`).
+  - reclaim of an expired lease inside `claim` (`leaseq/queue.py:105`, `:112`);
+  - the `--unfenced` negative control in `scripts/chaos.py` (`leaseq/worker.py:112`), which exists to prove the fence is needed.
 
   Only the claimer receives the token. `PUBLIC` columns never include it (`leaseq/queue.py:19-21`). The schema keeps `state = 'leased'` equivalent to a non-null token and a non-null expiry (`leaseq/schema.sql:21-22`).
 
@@ -111,10 +112,10 @@ flowchart LR
 - **Prevents:** unbounded reads, bodies or loops.
 - **Rule:** Bodies are capped at 64 KiB (`leaseq/security.py:15`). Page sizes are capped per endpoint: 100 for workers and schedules (`leaseq/api.py:428`), 200 for jobs and 500 for events (`leaseq/queue.py:220-221`). Lease tokens are at most 64 characters (`leaseq/api.py:192`). The simulator allows 10,000 characters of text and 100 jobs (`leaseq/dashboard/assets/simulator.js:4-6`). A sandbox run has 4 workers, 128 jobs and 600 seconds (`leaseq/sandbox_runtime.py:438`, `:562`, `:408-410`). A new input gets a cap at its boundary.
 
-### AD-7: `leaseq/dashboard/` is the only UI source, and `docs/` is generated [ADOPTED]
+### AD-7: `leaseq/dashboard/` is the only UI source, and the UI in `docs/` is generated [ADOPTED]
 - **Binds:** all dashboard and static-site changes.
 - **Prevents:** the hosted site drifting from the served dashboard, and broken service-worker digests.
-- **Rule:** Edit `leaseq/dashboard/`, then run `python scripts/build_static_site.py`, which copies from `SOURCE` to `OUTPUT` (`scripts/build_static_site.py:16-17`). CI fails if `docs/` differs from the generated output (`.github/workflows/ci.yml:170-171`). Never edit `docs/` by hand. The dashboard stays framework-free, with no CDN and no build step.
+- **Rule:** Edit `leaseq/dashboard/`, then run `python scripts/build_static_site.py`, which copies the listed UI files from `SOURCE` to `OUTPUT` (`scripts/build_static_site.py:16-17`, `:47`). CI fails if `docs/` differs from the generated output (`.github/workflows/ci.yml:170-171`). Never edit a generated file in `docs/` by hand. Three files are maintained by hand and still served publicly: `docs/hosting.md`, `docs/cloudflared.example.yml` and `docs/bench/`. The dashboard stays framework-free, with no CDN and no build step.
 
 ### AD-8: The static deploy has no default API, and its UI must say so [ADOPTED from the AGENTS.md owner rules; the live site violates it, see AUDIT.md]
 - **Binds:** `app.js` routes and chrome when `STATIC_API_DISABLED` (`leaseq/dashboard/assets/app.js:44`).
@@ -126,10 +127,10 @@ flowchart LR
 
   `build_static_site.py` rewrites only the `index.html` link (`scripts/build_static_site.py:60-63`). Anything that `app.js` builds must check the flag itself.
 
-### AD-9: The simulator never calls the API [ADOPTED]
+### AD-9: The simulator never calls the API [ADOPTED; the live site violates the label rule, see AUDIT.md F7]
 - **Binds:** `leaseq/dashboard/assets/simulator.js` and every view that renders simulator state.
 - **Prevents:** synthetic results being mistaken for queue evidence, and simulator traffic reaching a live API.
-- **Rule:** The simulator is an in-memory model with virtual time and no network calls (`leaseq/dashboard/assets/simulator.js:2`). Its screens carry one synthetic label. Simulator output is never sent to the API.
+- **Rule:** The simulator is an in-memory model with virtual time and no network calls (`leaseq/dashboard/assets/simulator.js:2`). Its screens carry one synthetic label. Today they carry several (`leaseq/dashboard/assets/app.js:778`, `:780`, `:872-873`). Simulator output is never sent to the API.
 
 ### AD-10: The API bearer token lives in page memory only [ADOPTED]
 - **Binds:** dashboard auth code and any future UI.
@@ -153,9 +154,9 @@ flowchart LR
 
 | Concern | Convention |
 |---|---|
-| Errors | The API returns `{"detail": …}` with 401, 404, 409 or 422. A lease mismatch is 409 (`leaseq/api.py:219`). |
+| Errors | The API returns `{"detail": …}` with 401, 403, 404, 409, 413, 422, 429 or 503. A lease mismatch is 409 (`leaseq/api.py:219`). An oversized body is 413 (`leaseq/security.py:149`). Rate limits return 429 (`leaseq/observability.py:127`). A database outage on reads is 503 (`leaseq/api.py:352`). The local demo returns 403 for a non-loopback host (`leaseq/local_demo.py:176`). |
 | Ids and time | Job ids are bigint. Times are `TIMESTAMPTZ` from the database. JSON carries ISO-8601 with a timezone. |
-| Idempotency | Every client create takes an `Idempotency-Key` of up to 200 characters. A replay returns the original row. The only exception is `POST /demo/jobs` (`leaseq/api.py:334`), which uses fixed sample keys. |
+| Idempotency | Every client create takes an `Idempotency-Key` of up to 200 characters. A replay returns the original row. There are two exceptions, both of which use fixed sample keys: `POST /demo/jobs` (`leaseq/api.py:334`) and `POST /local-demo` (`leaseq/local_demo.py:142`). |
 | UI copy | Follow the owner copy rule in `AGENTS.md`: concise labels, no narration, and only numbers that were measured. |
 | Tests | A protection needs a failing test and an entry in `tools/sabotage.py`. A UI change keeps axe at 0 violations in light and dark. |
 
