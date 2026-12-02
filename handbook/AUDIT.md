@@ -1,0 +1,139 @@
+# Live product audit (2026-12-02)
+
+This audit covers the public site at <https://leaseq.vercel.app/>. It records evidence only; no product code changed. The live `assets/app.js` has the same SHA-256 as `docs/assets/app.js` on `main` at `a1ae649` (`1ab897bb…`), so every source line cited below is the code that is serving. `AD-n` refers to the invariants in [ARCHITECTURE.md](ARCHITECTURE.md#invariants).
+
+## Method
+
+The audit used Playwright 1.63.0 and axe-core 4.14.0 from the repo's existing `frontend/node_modules`, with headless Chromium. Nothing was installed and nothing was served locally. It ran in four passes:
+
+1. **Load pass.** 24 URLs × {390, 1440} px × {light, dark}, for 96 page loads. Each load recorded console errors, HTTP status ≥ 400, failed requests, horizontal overflow, visible controls with their names and targets, `<h1>` and title, and the effective `data-theme`.
+2. **axe pass.** WCAG 2.0/2.1/2.2 A and AA rules on 9 URLs × {320, 390, 1440} px × {light, dark}, for 54 runs.
+3. **Link and header crawl.** Every rendered `href` and `src` on 13 screens, with all `<details>` opened: 28 unique URLs. A further 17 paths were requested raw to read status, MIME type and security headers.
+4. **Behaviour pass.** This covered:
+   - keyboard-only travel: Tab order, focus ring, skip link, Enter on the hero call to action, and the dialog opened and closed with Escape;
+   - the full simulator flow;
+   - empty, huge and malformed input;
+   - malformed and old hashes;
+   - reload and Back/Forward in the middle of a flow;
+   - offline reload after the service worker installed;
+   - `prefers-reduced-motion`.
+
+"Dark" means the app's own opt-in theme (`localStorage['leaseq:theme:v1']='dark'`). Light is the default whatever the OS prefers.
+
+**What passed:**
+- axe reported 0 violations in all 54 runs.
+- Loads produced no console errors and no failed product assets.
+- No page scrolled horizontally at 320, 390 or 1440 px.
+- The skip link moves focus to `main#main`.
+- The focus ring is a visible 2 px solid outline on every tab stop.
+- Route changes move focus to the `<h1>`.
+- The feedback dialog takes focus and returns it to its trigger on Escape.
+- Offline reload works once the service worker is active, including the simulator.
+- With reduced motion, 0 elements animate.
+- MIME types are correct for HTML, JS, CSS, the manifest, PNG and TTF.
+- `nosniff`, `Referrer-Policy`, HSTS and `frame-ancestors 'none'` are present on every response.
+
+## Findings
+
+| ID | Sev | Finding | Evidence | AD |
+|---|---|---|---|---|
+| F1 | High | The status pill reads **"API unreachable"** on every app screen of the public site. That site has no API by design, so this is a false error state. | It is rendered on all 17 `#/…` app routes in both themes and at both widths. The source is `leaseq/dashboard/assets/app.js:295` (`offline: "API unreachable"`). | AD-8 |
+| F2 | High | Settings links to four same-origin server paths, and all four return **404**. | The crawl found `/docs`, `/openapi.json`, `/settings?profile=open` and `/settings?profile=create` → `404 text/plain`, linked from `#/settings` and `#/app/connection`. The sources are `app.js:1939-1940` and `app.js:891-894`. The build fixes only the `index.html` copy of the OpenAPI link (`scripts/build_static_site.py:60-63`). | AD-8 |
+| F3 | High | **Navigation goes nowhere.** The tabs Jobs, Leases, New job and Dead letter, plus the routes `#/submit`, `#/operations`, `#/dead-letter`, `#/jobs/1` and `#/app/*`, all render the same simulator. Only the document title changes, for example to "Failed Job Replay and Triage" or "Job 1". | On every one of these routes the `<h1>` is "Sample queue" and the controls are identical. The title text comes from `app.js:538-539`. | AD-8, AD-9 |
+| F4 | High | **Dead calls to action on Overview, Workbench and Reports.** Overview says "Isolated PostgreSQL demo unavailable on this instance", and directly below it offers **"Open isolated PostgreSQL demo"**. That leads to Workbench, which also says it is unavailable. Reports defaults to an unavailable evidence source, has an empty, unnamed job select, and shows two download buttons with nothing to download. | Seen in the rendered text and controls of `#/overview`, `#/workbench` and `#/reports`. The call to action is at `app.js:661`. | AD-8 |
+| F5 | Medium | **All 11 simulator actions are enabled on an empty simulator.** "Fail current attempt" and "Simulate worker crash" do nothing and give no message. | On a fresh `#/app?mode=simulator`, every action button was `disabled=false`. Clicking Fail or Crash changed no live region. Heartbeat and Replay do explain themselves. | AD-9 |
+| F6 | Medium | **Reload in the middle of a flow loses the simulation.** A run that has finished is restored, but a run in progress is not. | The state before reload was `0/1/0/0`, token `lease-1`. After reload it was `0/0/0/0`, token `none`. Only the finished state is persisted (`app.js:499-500`). | AD-9 |
+| F7 | Medium | **Stacked synthetic labels and narration** go against the owner copy rule in `AGENTS.md`. One screen shows all of these: "SYNTHETIC DEMO", "Isolated demo", "Illustrative data only…", "LOCAL SIMULATION — NO POSTGRESQL WORKER", "Browser Simulator · local session only", a 40-word hint paragraph and an "Optional quick start" checklist. | Seen in the text of `#/app?mode=simulator`. The sources are `app.js:778`, `:780`, `:862` and `:872-873`. | AD-9 |
+| F8 | Medium | `pages/cloud-sync.html` ignores the theme. It sets no `data-theme` and has a transparent body, so it stays light after the person picks dark. Every other page follows the theme. | axe-pass metadata at 320, 390 and 1440 px in dark showed `dt=null, bg=rgba(0,0,0,0)`. `privacy.html` showed `dt=dark, bg=rgb(23,33,27)`. | AD-7 |
+| F9 | Low | The landing page title is **"LeaseQ – LeaseQ"**. | `document.title` on `/` at both widths and in both themes. The cause is `TITLES.landing` (`app.js:533`) combined with the suffix at `app.js:557`. | — |
+| F10 | Low | A live region reads as run-on text to a screen reader: "Browser Simulator · local session onlyConfigure Live API". The label and the button text have no separator between them. | The text of `[aria-live]` after a run. | AD-9 |
+| F11 | Low | Duplicate and inconsistent links. The app header has two "LeaseQ" brand links with different targets (`#/overview` and `#/jobs`). The landing page has two "Open simulator" links to the same target, which costs two Tab stops. The Workbench tab uses `/#/workbench` while every other link uses `#/…`. | The control lists and keyboard trace of the load pass. | — |
+| F12 | Low | Default-path probes return 404. `/favicon.ico` and `/robots.txt` are missing. The page links an SVG icon at `/dashboard/assets/…` in the source, which the build rewrites to `./`. | The header crawl showed `404` for both. Some crawlers and older browsers request these paths anyway. | AD-12 |
+| F13 | Low | The static host sends only `frame-ancestors` as CSP, with no `script-src` or `default-src`. The local API serves a stricter CSP. | Every response carries `content-security-policy: frame-ancestors 'none'` (`vercel.json`). | AD-12 |
+| F14 | Info | The same `docs/` is live on two hosts: Vercel (Production) and GitHub Pages (`main:/docs`, legacy build). The two can drift if one fails to deploy. | `gh api repos/anirudh763/leaseq/deployments` shows `Production`, `Preview` and `github-pages` at `a1ae649`. The `pages` API reports source `main:/docs`. | AD-12 |
+| F15 | Info | Documentation drift: `handbook/DECISIONS.md` still says "Keep token persistence opt-in (sessionStorage)". The code keeps the token in memory only and deletes the legacy key. The previous ARCHITECTURE.md also cited `clock_timestamp()` for leases; the spine corrects this to `now()`. | `app.js:17-18` and `app.js:279`; `leaseq/queue.py:27-28`. | AD-10, AD-1 |
+
+Probes of `/leases`, `/dead-letter`, `/settings`, `/dashboard/`, `/docs` and `/openapi.json` by direct path return the Vercel 404 page. That is expected on static hosting. It counts as a finding (F2) only because the product itself links to some of these paths.
+
+## Deployment today
+
+| Surface | How | Source of truth |
+|---|---|---|
+| <https://leaseq.vercel.app/> | Vercel Git integration on `main`. No build: it serves `docs/` as is. | `vercel.json:6`. The headers come from `vercel.json`. |
+| <https://anirudh763.github.io/leaseq/> | GitHub Pages, legacy build, from `main:/docs`. | Repository Pages settings. |
+| API, worker and PostgreSQL | Local only: Docker Compose, bound to `127.0.0.1`. | `docker-compose.yml:50`. |
+| Render | Manual template for paid resources, with auto-deploy off. Not deployed. | `render.yaml:1`, `:9`. |
+| Recovery console | Local sandbox gateway only. | `leaseq/sandbox.py:316`. |
+
+This matches AD-7, AD-11 and AD-12. CI regenerates `docs/` and fails on any diff (`.github/workflows/ci.yml:170-171`). However, nothing checks the live URL after a deploy. Refresh on a hash route works because every app route is a `#/` fragment. A refresh on any non-hash path returns a 404.
+
+## User council
+
+The BMAD party-mode scripts (`_bmad/`) are not installed in this repo, so the council was run by hand. Four personas each walked the real live app through the Playwright passes above. They are simulated users reading recorded evidence, **not a human study**.
+
+- **Phone visitor (390 px, first visit).** "The hero is clear and one tap opens the simulator. Then I'm told the API is unreachable, and there are four labels saying 'demo'. I'm not sure what I broke. The tabs all show the same screen, so I stopped exploring."
+- **Daily expert.** "I go straight to the simulator. Eleven buttons are all live on an empty queue, and two of them silently do nothing. I reloaded in the middle of a run and lost it. The landing has two 'Open simulator' links, and the header has two 'LeaseQ' links that go to different places."
+- **Keyboard and screen-reader user.** "The skip link, focus ring, focus on the heading and Escape on the dialog all work. It takes 8 Tabs to reach Run. The live region reads 'local session onlyConfigure Live API' as one word. The tab titles announce 'Failed Job Replay and Triage', but the page is the simulator."
+- **Maintainer and reviewer.** "Four Settings links 404, and the build already patches one of them. That means static mode is handled by string-replace instead of the `STATIC_API_DISABLED` flag. Two hosts serve the same folder, and nothing smoke-tests either one after deploy. DECISIONS.md contradicts the code about the token."
+
+### How users can use this conveniently (ranked)
+
+1. **C1.** Show one honest state on the public site: "Simulator" (or "No API configured"), never "API unreachable". (F1)
+2. **C2.** Make every visible tab and link go somewhere different, or hide it. (F3, F2, F4)
+3. **C3.** Show one synthetic label instead of five, and move method notes into a disclosure. (F7, F10)
+4. **C4.** Enable only the simulator actions that are valid right now, and make each one say what it did. (F5)
+5. **C5.** Keep an in-progress simulation across reload and Back. (F6)
+6. **C6.** Cut duplicate tab stops and give the brand link one target. (F11, F9)
+7. **C7.** Make every page follow the chosen theme. (F8)
+8. **C8.** Give maintainers a live smoke check after each deploy, and one host or a stated reason for two. (F12, F13, F14)
+
+## Edge cases the fix phase must test
+
+| Case | What the live app does now |
+|---|---|
+| Empty simulator text, then enqueue | It accepts the input and enqueues a job (`1/0/0/0`) with no message. |
+| Huge text (12,000 characters typed) | `maxlength=10000` truncates the input to 10,000 with no message. Enqueue still works. |
+| Batch size 999 | It refuses, with "Choose a batch size from 1 to 10." Counts are unchanged. |
+| Batch size "abc" | `type=number` refuses the typing, and the field keeps its previous value. |
+| `#/jobs/abc`, `#/jobs/0`, `#/jobs/99999999999999999999999` | Each shows "Invalid job ID", titled "Invalid job ID – LeaseQ". |
+| `#/app?mode=bogus` | It falls back to the simulator ("Jobs – LeaseQ"). |
+| `#jobs` (no slash), `#/landing` | "Not found", with a link to `#/jobs`. |
+| Old hashes `#/login`, `#/signup` | They show the landing page silently. |
+| `#/app/jobs/5` | The title says "Job 5", but the simulator renders (F3). |
+| Refresh on a `#/…` route | The route is kept, because hash routing needs no server. |
+| Direct paths `/leases`, `/settings` | Vercel 404 page. |
+| Reload in the middle of a flow | The simulator state is lost (F6). |
+| Back and Forward between simulator and Settings | Both work. URL and `<h1>` match each time. |
+| Offline after first visit | The landing and the simulator both reload from the service worker. |
+| 320 px | No horizontal scroll and 0 axe violations, on all 9 axe URLs in both themes. |
+| Dark mode | Applied on all pages except `cloud-sync.html` (F8). |
+| Reduced motion | 0 animated elements. |
+| Keyboard only | The full flow works. It takes 8 Tabs from the hero to Run, and focus lands on the `<h1>`. |
+
+## Fix plan
+
+The plan was shaped with the brainstorming method, run without a live owner, so its choices are recorded here as the author's calls.
+
+**Approaches considered:**
+
+- **A (chosen).** Gate on the existing `STATIC_API_DISABLED` flag inside `leaseq/dashboard/assets/app.js`, then regenerate `docs/`. This is one source and one switch, it follows AD-7 and AD-8, and it needs no new files.
+- **B.** Build a separate simulator-only static entry. This would fork the UI, which AD-7 rules out, and double the testing.
+- **C.** Keep the routes and add explanatory notices. This adds prose, which the owner copy rule rules out, and the dead controls would remain.
+
+Each slice ships alone, with a test that fails first, `python scripts/build_static_site.py`, and axe at 0 in light and dark.
+
+| Slice | Change | Fixes | Council | AD |
+|---|---|---|---|---|
+| S1 | When `STATIC_API_DISABLED` is set and no origin is entered, the status pill shows "Simulator" and never "API unreachable". | F1 | C1 | AD-8 |
+| S2 | On static builds, hide the `/docs` and `/openapi.json` links, or point them at REFERENCE.md. Build the profile links as `#/settings?profile=…`. Remove the `index.html` string-replace in `build_static_site.py`. | F2 | C2 | AD-8, AD-7 |
+| S3 | On static builds, hide the Jobs, Leases, New job and Dead letter tabs, and hide Overview, Workbench and Reports until an origin is set. Send every unknown live route to one simulator URL whose title matches its content. | F3, F4 | C2 | AD-8, AD-9 |
+| S4 | Show one synthetic label. Move the method notes and the quick start into the existing Help disclosure. Separate the live-region parts. | F7, F10 | C3 | AD-9 |
+| S5 | Disable simulator actions that are invalid in the current state, and give each action a status message. | F5 | C4 | AD-9 |
+| S6 | Persist in-progress simulator state in `sessionStorage`, within the existing size bound, and restore it on reload. | F6 | C5 | AD-9, AD-6 |
+| S7 | Give the landing title as "LeaseQ" only. Keep one brand link target. Drop the second hero "Open simulator" tab stop or merge the two. Use a single `#/` link form. | F9, F11 | C6 | — |
+| S8 | Load `theme.js` and the theme tokens in `pages/cloud-sync.html`. | F8 | C7 | AD-7 |
+| S9 | Add `tests/e2e/smoke_live.e2e.js`, using the existing Playwright with no new dependency. Run it by hand or in a post-deploy job. Against `BASE_URL` (default `https://leaseq.vercel.app/`) it asserts: no console errors; every product-linked URL is non-404; correct MIME types and security headers; no "API unreachable" text; no duplicate title; and that `assets/app.js` matches `docs/assets/app.js` on main. | F12–F14 | C8 | AD-12 |
+| S10 | Deploy hygiene for the owner to decide: keep one static host or record why there are two; add a `favicon.ico` and `robots.txt`; tighten CSP in `vercel.json` to the policy the local API already uses. | F12–F14 | C8 | AD-12 |
+| S11 | Update DECISIONS.md so its token row matches AD-10. Docs only. | F15 | — | AD-10 |
+
+**Out of scope:** queue semantics, the HTTP API and the sandbox. The audit found nothing wrong with them.

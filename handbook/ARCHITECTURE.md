@@ -1,8 +1,164 @@
 # LeaseQ architecture
 
-## Existing queue
+This is the architecture spine: the rules that keep separately built parts of LeaseQ consistent. It is derived from the code on `main` at `a1ae649`. Each `file:line` was checked against that commit. The older detail follows under [Reference detail](#reference-detail).
 
-LeaseQ is a local reference queue built on FastAPI, psycopg and PostgreSQL. Claimers select due queued jobs or expired leases with `FOR UPDATE SKIP LOCKED`, update the claim count and random lease capability, and append a claim event in a transaction. PostgreSQL time governs lease comparisons (`clock_timestamp()` is wall-clock time that changes during a statement; transaction timestamps are fixed at transaction start). Concurrent workers avoid blocking on already-claimed rows.
+## Paradigm
+
+LeaseQ is a **database-centred transactional queue with a thin HTTP shell**. PostgreSQL is the only source of truth for job state, lease ownership and time. `leaseq/queue.py` is the domain core: plain functions that each run one SQL transaction. `leaseq/api.py` is a FastAPI adapter around those functions. Workers, SDKs and the browser UIs are clients. The browser simulator is a separate in-memory model and is never a client of the queue.
+
+| Layer | Lives in | May depend on |
+|---|---|---|
+| Schema and constraints | `leaseq/schema.sql` | nothing |
+| Domain core | `leaseq/queue.py`, `leaseq/scheduling.py`, `leaseq/operations.py` | schema, `leaseq/db.py` |
+| HTTP adapter and middleware | `leaseq/api.py`, `leaseq/security.py`, `leaseq/observability.py` | domain core |
+| Bundled worker | `leaseq/worker.py` | HTTP API (claim and fail); domain core `queue.complete` over its own DB connection (finish) |
+| SDK workers | `leaseq/sdk.py`, `sdks/node/` | HTTP API only |
+| Operator dashboard | `leaseq/dashboard/` (vanilla JS) | HTTP API; simulator |
+| Static site | `docs/` (generated) | nothing at run time; no API |
+| Recovery console | `frontend/` (React, built to `leaseq/console/`) and `leaseq/sandbox.py` with `leaseq/sandbox_runtime.py` | the sandbox gateway only |
+
+## Boundaries and data flow
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    Static["Static site docs/ (Vercel and GitHub Pages)"]
+    Dash["Operator dashboard /dashboard/"]
+    Sim["simulator.js: in-memory, virtual time"]
+    Console["Recovery console /console/"]
+  end
+  subgraph Host["Operator host (Compose, loopback)"]
+    API["FastAPI api.py + middleware"]
+    Core["queue.py / scheduling.py"]
+    W["worker.py"]
+    SDK["sdk.py / sdks/node workers"]
+    GW["sandbox.py gateway 127.0.0.1:8765"]
+    RT["sandbox_runtime.py: owned DB, 4 workers"]
+  end
+  PG[("PostgreSQL: jobs, job_events, effects, schedules")]
+  Static --> Sim
+  Dash --> Sim
+  Dash -- "Bearer token, memory only" --> API
+  SDK -- "Bearer token: claim, heartbeat, complete, fail" --> API
+  W -- "claim, fail over HTTP" --> API
+  W -- "finish(): effect + token-checked complete, one txn" --> PG
+  API --> Core --> PG
+  Console -- "run capability + X-LeaseQ-Sandbox" --> GW --> RT --> PG
+```
+
+1. **Enqueue.** A producer posts `/jobs` with an `Idempotency-Key` header (`leaseq/api.py:253-256`). `queue.enqueue` inserts with `ON CONFLICT (idempotency_key) DO NOTHING` and returns the original job on a replay (`leaseq/queue.py:71`).
+2. **Claim.** `queue.claim` selects one due queued row or one expired lease with `FOR UPDATE SKIP LOCKED`, ordered by priority and then id (`leaseq/queue.py:25-31`). It issues a fresh random lease token (`leaseq/queue.py:110-121`).
+3. **Work and complete.** A worker heartbeats, then completes or fails with the token. Each write matches `state = 'leased' AND lease_token = %s` (`leaseq/queue.py:128-129`, `:151-153`, `:172`). A mismatch writes a `rejected` event and changes nothing.
+4. **Observe.** Every transition appends to `job_events`. The table is append-only and enforced by a trigger (`leaseq/schema.sql:38-43`, `:133`). Counts may be up to five seconds old (`leaseq/queue.py:280`).
+5. **Schedule.** The API's one-second loop dispatches at most ten due schedules under row locks (`leaseq/api.py:60-66`, `leaseq/scheduling.py:67-72`).
+
+## Trust boundaries
+
+| Boundary | Who is trusted | Enforced at |
+|---|---|---|
+| Internet to the static site | nobody: no default API, no secrets, no server; a live API only by user-entered origin | `scripts/build_static_site.py:64` sets `leaseq-api-base` to `none` |
+| Operator to the HTTP API | holder of the one shared bearer token | `leaseq/security.py:61-62` (constant-time compare), `:83-106` (default-deny paths) |
+| API to PostgreSQL | API process; bundled worker also holds DB credentials | `leaseq/db.py:18-25`; `leaseq/worker.py:96-107` |
+| SDK worker to the API | token holder, HTTP only, no DB access | `leaseq/sdk.py:103-105` |
+| Browser to the sandbox gateway | loopback host and same Origin, plus a per-run capability | `leaseq/sandbox.py:45-65`, `:316` |
+| Job payloads, results and errors | untrusted data from API clients | `leaseq/dashboard/assets/app.js:14-16` renders them with `textContent` only |
+
+## Invariants
+
+### AD-1: PostgreSQL owns state and time [ADOPTED]
+- **Binds:** `queue.py`, `scheduling.py`, every worker and SDK.
+- **Prevents:** lease decisions made against a worker's clock, and job state kept outside the database.
+- **Rule:** Lease expiry and due-time checks use database `now()` in SQL (`leaseq/queue.py:27-28`). No client computes expiry. New job state is a column in `leaseq/schema.sql`, not process memory.
+
+### AD-2: The lease token fences every write [ADOPTED]
+- **Binds:** `queue.complete`, `queue.fail`, `queue.heartbeat`, and any new transition on a leased job.
+- **Prevents:** a stale worker completing a job that was reclaimed (the "zombie completion").
+- **Rule:** Every write to a leased row matches the current `lease_token` (`leaseq/queue.py:129`, `:153`, `:172`). Only the claimer receives the token. `PUBLIC` columns never include it (`leaseq/queue.py:19-21`). The schema keeps `state = 'leased'` equivalent to a non-null token and a non-null expiry (`leaseq/schema.sql:21-22`).
+
+### AD-3: Only the domain core mutates queue tables [ADOPTED]
+- **Binds:** `api.py`, `worker.py`, `sandbox_runtime.py`, tools and tests.
+- **Prevents:** two mutation paths with different event or audit rules.
+- **Rule:** `jobs` and `job_events` change only through `leaseq/queue.py` and `leaseq/scheduling.py`. `job_events` is append-only (`leaseq/schema.sql:38-43`). The single exception is `worker.finish`, which inserts into `effects` inside the token-checked transaction (`leaseq/worker.py:96-107`). `_complete_without_token_check` is a negative control for `scripts/chaos.py --unfenced` only (`leaseq/worker.py:109-114`).
+
+### AD-4: Delivery is at least once [ADOPTED]
+- **Binds:** handlers in `worker.py`, `sdk.py` and `sdks/node`.
+- **Prevents:** handlers that assume exactly-once execution.
+- **Rule:** Only effects written in the same PostgreSQL transaction as the token-checked completion are exactly-once. SDK workers complete over HTTP (`leaseq/sdk.py:103-105`), so all their effects are external. External effects carry their own idempotency key.
+
+### AD-5: The HTTP API denies access by default [ADOPTED]
+- **Binds:** every route added to `api.py` or `local_demo.py`.
+- **Prevents:** a new route that ships unauthenticated.
+- **Rule:** `security.access` returns `token` unless a path is in `OPEN_PATHS` or `PRODUCT_PATHS` (`leaseq/security.py:83-106`). Product paths are open for GET and HEAD only, and they serve the shell without job data. Middleware order is fixed in `leaseq/api.py:88-94`: telemetry, then headers, rate limit, auth, and body cap. A body is never parsed before auth.
+
+### AD-6: Every input is bounded [ADOPTED]
+- **Binds:** API models, list endpoints, the dashboard, the simulator and the sandbox.
+- **Prevents:** unbounded reads, bodies or loops.
+- **Rule:** Bodies are capped at 64 KiB (`leaseq/security.py:15`). Lists are capped at 100 (`leaseq/api.py:428`). Lease tokens are at most 64 characters (`leaseq/api.py:192`). The simulator allows 10,000 characters of text and 100 jobs (`leaseq/dashboard/assets/simulator.js:4-6`). A sandbox run has 4 workers, 128 jobs and 600 seconds (`leaseq/sandbox_runtime.py:438`, `:562`, `:408-410`). A new input gets a cap at its boundary.
+
+### AD-7: `leaseq/dashboard/` is the only UI source, and `docs/` is generated [ADOPTED]
+- **Binds:** all dashboard and static-site changes.
+- **Prevents:** the hosted site drifting from the served dashboard, and broken service-worker digests.
+- **Rule:** Edit `leaseq/dashboard/`, then run `python scripts/build_static_site.py`, which copies from `SOURCE` to `OUTPUT` (`scripts/build_static_site.py:16-17`). CI fails if `docs/` differs from the generated output (`.github/workflows/ci.yml:170-171`). Never edit `docs/` by hand. The dashboard stays framework-free, with no CDN and no build step.
+
+### AD-8: The static deploy has no default API, and its UI must say so [ADOPTED; partly violated, see AUDIT.md]
+- **Binds:** `app.js` routes and chrome when `STATIC_API_DISABLED` (`leaseq/dashboard/assets/app.js:44`).
+- **Prevents:** a public page that shows live-API states, links or controls that cannot work there.
+- **Rule:** When `leaseq-api-base` is `none`, the page starts in the simulator with no API. A live API is opt-in: the person enters an origin, and only that origin persists (`leaseq/dashboard/assets/app.js:36-43`). Until then:
+  - live-only routes and links are hidden or routed to the simulator;
+  - the page shows no "API unreachable" state;
+  - it links to no same-origin server path such as `/docs`, `/openapi.json` or `/settings?…`.
+
+  `build_static_site.py` rewrites only the `index.html` link (`scripts/build_static_site.py:60-63`). Anything that `app.js` builds must check the flag itself.
+
+### AD-9: The simulator never calls the API [ADOPTED]
+- **Binds:** `leaseq/dashboard/assets/simulator.js` and every view that renders simulator state.
+- **Prevents:** synthetic results being mistaken for queue evidence, and simulator traffic reaching a live API.
+- **Rule:** The simulator is an in-memory model with virtual time and no network calls (`leaseq/dashboard/assets/simulator.js:2`). Its screens carry one synthetic label. Simulator output is never sent to the API.
+
+### AD-10: The API bearer token lives in page memory only [ADOPTED]
+- **Binds:** dashboard auth code and any future UI.
+- **Prevents:** tokens persisting in storage, cookies or URLs.
+- **Rule:** The token is held in memory and sent only in `Authorization`. Forget and any 401 clear the token and all job state (`leaseq/dashboard/assets/app.js:17-22`). Startup removes the legacy `sessionStorage` key (`leaseq/dashboard/assets/app.js:279`). Only the API origin may persist (`leaseq/dashboard/assets/app.js:38`).
+
+### AD-11: The recovery console is loopback-only and capability-gated [ADOPTED]
+- **Binds:** `frontend/`, `leaseq/sandbox.py`, `leaseq/sandbox_runtime.py`.
+- **Prevents:** exposing process-kill or database-allocation controls beyond the local machine.
+- **Rule:** The gateway binds to `127.0.0.1` (`leaseq/sandbox.py:316`). It rejects non-loopback hosts and cross-origin requests, and it requires the `X-LeaseQ-Sandbox: 1` header on mutations (`leaseq/sandbox.py:45-65`). The React app builds into `leaseq/console/` under `/console/` (`frontend/vite.config.js:6-9`) and is served only by the gateway (`leaseq/sandbox.py:245-247`). The console is never deployed to the static host.
+
+### AD-12: Deploy targets are fixed [ADOPTED]
+- **Binds:** `vercel.json`, the GitHub Pages settings, `render.yaml`, `docker-compose*.yml`.
+- **Prevents:** a second, unreviewed public surface, or paid resources created by accident.
+- **Rule:**
+  - The public surface is the static `docs/` folder only. Vercel serves it (`vercel.json:6`), and GitHub Pages also builds it from `main:/docs`.
+  - The API and PostgreSQL run locally, with Compose publishing only on `127.0.0.1` (`docker-compose.yml:50`).
+  - `render.yaml` is a manual template for paid resources with auto-deploy off (`render.yaml:1`, `:9`). It is not a live deployment.
+
+## Conventions
+
+| Concern | Convention |
+|---|---|
+| Errors | The API returns `{"detail": …}` with 401, 404, 409 or 422. A lease mismatch is 409 (`leaseq/api.py:219`). |
+| Ids and time | Job ids are bigint. Times are `TIMESTAMPTZ` from the database. JSON carries ISO-8601 with a timezone. |
+| Idempotency | Every create takes an `Idempotency-Key` of up to 200 characters. A replay returns the original row. |
+| UI copy | Follow the owner copy rule in `AGENTS.md`: concise labels, no narration, and only numbers that were measured. |
+| Tests | A protection needs a failing test and an entry in `tools/sabotage.py`. A UI change keeps axe at 0 violations in light and dark. |
+
+## Deferred
+
+- **Multi-tenant identity.** One shared token is the model. Per-user auth waits for a hosted multi-tenant need.
+- **Hosted API and database.** Cloud mapping (RDS, SQS, EventBridge) is only a proposal; see Reference detail. It waits for an owner cost decision.
+- **Numeric fencing for external services.** This waits for a downstream that can store epochs.
+- **Static-only route set.** Choosing which `#/` routes exist on the static deploy is left to the fix phase under AD-8.
+- **Open question.** The DECISIONS.md row "Keep token persistence opt-in" (sessionStorage) contradicts the code and AD-10. The owner should retire that row.
+- **Open question.** Two static hosts (Vercel and GitHub Pages) serve the same `docs/`. The owner should decide whether to keep both.
+
+## Reference detail
+
+The sections below predate the spine. Where they disagree with an AD above, the AD and the cited code take precedence.
+
+### Existing queue
+
+LeaseQ is a local reference queue built on FastAPI, psycopg and PostgreSQL. Claimers select due queued jobs or expired leases with `FOR UPDATE SKIP LOCKED`, update the claim count and random lease capability, and append a claim event in a transaction. PostgreSQL time governs lease comparisons. The queue uses `now()`, which is the transaction start time (`leaseq/queue.py:27-28`). Only `job_events.created_at` defaults to `clock_timestamp()` (`leaseq/schema.sql:35`). Concurrent workers avoid blocking on already-claimed rows.
 
 Queued jobs may have priority -100..100 and an absolute timezone-aware
 `run_after` or relative `delay_seconds`. Relative time is computed by
@@ -57,7 +213,7 @@ unbounded catch-up is attempted. Scheduling requires a running API poller, and
 execution requires workers. Same-key schedule retries return the original
 schedule; a new intent uses a fresh idempotency key.
 
-## Real chaos console status
+### Real chaos console status
 
 The sandbox gateway serves `/console/` and supervises one isolated run: a generated owned PostgreSQL database, an internal original API, four original worker subprocesses, at most 128 jobs, three extra fixed batches and a ten-minute monotonic deadline. It is bound to loopback; Docker publishes only `127.0.0.1`. Its private API token remains server-side. A separate run capability remains in browser memory. Mutation requests require the capability (except initial creation), same Origin, a custom header, a 64 KiB body cap and ten-second read deadline. The limiter admits ten mutations/minute/address with bounded state; authenticated owner cleanup has reserved admission after quota exhaustion.
 
@@ -65,7 +221,7 @@ Database connection strings are parsed and rebuilt with psycopg. The administrat
 
 Snapshots use a read-only repeatable-read transaction. Recovery, stale-result and DLQ evidence are derived from real event/effect rows; missing observations remain inconclusive. Browser polling is single-flight, preserves last-good data on a clearly marked timeout and supports explicit retry. External stop/expiry clears the client's run data and capability.
 
-## Proposed cloud mapping (not implemented)
+### Proposed cloud mapping (not implemented)
 
 ```mermaid
 flowchart LR
@@ -81,14 +237,14 @@ flowchart LR
 
 The diagram is a deployment concept only. SQS visibility timeout/redelivery does not replace LeaseQ's PostgreSQL lease or make a remote effect transactional. An adapter would need explicit acknowledgement, duplicate handling and failure semantics. RDS Multi-AZ, EventBridge and Step Functions are proposed AWS components; no AWS account, deployment, credentials or service integration exists. Availability-zone failover and recovery objectives require configuration and drills; the labels do not promise them.
 
-## Time and durability
+### Time and durability
 
 Use database time for lease expiry. A single local PostgreSQL data directory on one disk has no synchronous Multi-AZ replica. The [backup and restore guide](backup-restore.md) records a past successful restore. Verify proposed recovery targets through repeated restore and failover drills.
 
 For a future persistent single-region deployment, initial planning targets are RPO at most 24 hours with daily backups and RTO at most 60 minutes after restore begins. Neither target has been validated for a deployed service. The disposable lab intentionally retains no run after reset; its data has no recovery guarantee.
 
 
-## Direct operator UI (2026-11-15)
+### Direct operator UI (2026-11-15)
 
 The vanilla HTML/CSS/JS dashboard is reused for the exact local paths `/`, `/leases`, `/dead-letter`
 and `/system`. The backend serves the same shell on those four routes and on `/dashboard/`; it does
