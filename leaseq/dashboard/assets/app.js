@@ -634,7 +634,21 @@ function reconcileChildren(parent, nextNodes) {
 
 // Build the current screen from app state. moveFocus: a new screen (focus its H1,
 // scroll to top); false: the same screen redrawn (for example after Forget).
+// A re-render that does not move focus keeps the field the user is typing in: same element id,
+// same value and caret, so a background recheck never wipes their input or drops focus.
 function renderView(moveFocus) {
+  const a = document.activeElement;
+  const keep = !moveFocus && a && a.id && $("view")?.contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)
+    ? { id: a.id, value: a.value, start: a.selectionStart, end: a.selectionEnd } : null;
+  renderViewNow(moveFocus);
+  if (!keep) return;
+  const n = document.getElementById(keep.id);
+  if (!n || n === a) return;
+  n.value = keep.value; n.focus();
+  try { n.setSelectionRange(keep.start, keep.end); } catch { /* not a text field */ }
+}
+
+function renderViewNow(moveFocus) {
   renderChrome();
   const view = $("view");
   document.querySelector(".shell").classList.toggle("public-page", app.route.name === "landing");
@@ -2507,7 +2521,8 @@ function viewSystem() {
     if (!(app.apiOrigin && app.mode === 'live')) return refreshSystem();
     // recheckApi re-renders Settings, which replaces this button; keep keyboard focus on its replacement.
     await recheckApi();
-    [...document.querySelectorAll('#view button')].find((b) => b.textContent.trim() === 'Refresh health')?.focus();
+    // Only if focus was lost to the re-render; never pull it back from where the user moved it.
+    if (!document.activeElement || document.activeElement === document.body) [...document.querySelectorAll('#view button')].find((b) => b.textContent.trim() === 'Refresh health')?.focus();
   });
   return [h1('Health and Metrics'),
     el('section', { class: 'panel', 'aria-labelledby': 'health-title' },

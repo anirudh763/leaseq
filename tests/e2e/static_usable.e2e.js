@@ -306,6 +306,35 @@ async function check(name, fn) {
       });
     }
 
+    await check('a slow Refresh health does not pull focus back from a field the user moved to', async () => {
+      const c = await fresh({}, true);
+      const api = 'http://127.0.0.1:4606';
+      let slow = false;
+      await c.context.route(api + '/**', async (route) => {
+        const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Content-Type': 'application/json' };
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        const health = ['/healthz', '/livez', '/readyz'].includes(new URL(route.request().url()).pathname);
+        if (slow) await new Promise((r) => setTimeout(r, 2500));
+        return route.fulfill({ status: health ? 200 : 401, headers: cors, body: health ? '{"ok":true,"status":"ok","version":"stub"}' : '{"detail":"authentication required"}' });
+      });
+      await open(c.page, '#/settings');
+      await c.page.locator('#api-origin-input').fill(api);
+      await c.page.getByRole('button', { name: 'Use Live API origin' }).click();
+      await c.page.locator('#system-health').getByText(/HTTP 200/).first().waitFor({ timeout: 10000 });
+      slow = true;
+      await c.page.getByRole('button', { name: 'Refresh health' }).focus();
+      await c.page.keyboard.press('Enter');
+      await c.page.locator('#api-origin-input').focus();
+      await c.page.keyboard.type('x');
+      await c.page.waitForFunction(() => !/Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 15000 });
+      await c.page.locator('#system-health').getByText(/HTTP 200/).first().waitFor({ timeout: 15000 });
+      await c.page.waitForTimeout(300);
+      assert.equal(await c.page.evaluate(() => document.activeElement?.id), 'api-origin-input', 'focus stays where the user moved it');
+      const typed = await c.page.locator('#api-origin-input').inputValue();
+      assert.ok(typed.length === api.length + 1 && typed.includes('x'), `the recheck kept what the user typed: ${typed}`);
+      await c.context.close();
+    });
+
     await check('clearing the origin also clears its banner', async () => {
       const c = await fresh({}, true);
       const api = 'http://127.0.0.1:4605';
