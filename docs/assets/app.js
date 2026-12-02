@@ -634,11 +634,12 @@ function reconcileChildren(parent, nextNodes) {
 
 // Build the current screen from app state. moveFocus: a new screen (focus its H1,
 // scroll to top); false: the same screen redrawn (for example after Forget).
-// A re-render that does not move focus keeps the field the user is typing in: same element id,
-// same value and caret, so a background recheck never wipes their input or drops focus.
+// During a background health recheck only, a re-render keeps the field the user is typing in
+// (same id, value and caret). Everywhere else a re-render must win: a 401 or Forget clears private
+// drafts, and restoring them would undo that.
 function renderView(moveFocus) {
   const a = document.activeElement;
-  const keep = !moveFocus && a && a.id && $("view")?.contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)
+  const keep = app.recheckInFlight && !moveFocus && a && a.id && $("view")?.contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)
     ? { id: a.id, value: a.value, start: a.selectionStart, end: a.selectionEnd } : null;
   renderViewNow(moveFocus);
   if (!keep) return;
@@ -2433,9 +2434,12 @@ function initMenu() {
 // Re-run the health check for the current origin and redraw everything that depends on it.
 async function recheckApi() {
   hideBanner(); setConn("unknown"); app.apiAvailability = "unknown"; app.system = null;
-  await loadVersion();
-  renderView(false);
-  await refreshSystem();
+  app.recheckInFlight = true;
+  try {
+    await loadVersion();
+    renderView(false);
+    await refreshSystem();
+  } finally { app.recheckInFlight = false; }
 }
 
 async function loadVersion() {
