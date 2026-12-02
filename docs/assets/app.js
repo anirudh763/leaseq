@@ -634,12 +634,12 @@ function reconcileChildren(parent, nextNodes) {
 
 // Build the current screen from app state. moveFocus: a new screen (focus its H1,
 // scroll to top); false: the same screen redrawn (for example after Forget).
-// During a background health recheck only, a re-render keeps the field the user is typing in
-// (same id, value and caret). Everywhere else a re-render must win: a 401 or Forget clears private
-// drafts, and restoring them would undo that.
+// During a background health recheck only, a re-render keeps the API origin field the user is typing
+// in (value and caret). Only that field: it holds no private data. A 401 or Forget during the same
+// recheck clears private drafts (Submit text, job key, token), and restoring those would undo it.
 function renderView(moveFocus) {
   const a = document.activeElement;
-  const keep = app.recheckInFlight && !moveFocus && a && a.id && $("view")?.contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)
+  const keep = app.recheckInFlight && !moveFocus && a && a.id === "api-origin-input"
     ? { id: a.id, value: a.value, start: a.selectionStart, end: a.selectionEnd } : null;
   renderViewNow(moveFocus);
   if (!keep) return;

@@ -306,6 +306,48 @@ async function check(name, fn) {
       });
     }
 
+    await check('a 401 during a slow Refresh health still clears a Submit draft being typed', async () => {
+      const c = await fresh({}, true);
+      const api = 'http://127.0.0.1:4607';
+      let slow = false, reject = false;
+      await c.context.route(api + '/**', async (route) => {
+        const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Content-Type': 'application/json' };
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        const p = new URL(route.request().url()).pathname;
+        if (['/healthz', '/livez', '/readyz'].includes(p)) {
+          if (slow && p === '/healthz') await new Promise((r) => setTimeout(r, 3500));
+          return route.fulfill({ status: 200, headers: cors, body: '{"ok":true,"status":"ok","version":"stub"}' });
+        }
+        if (reject) return route.fulfill({ status: 401, headers: cors, body: '{"detail":"authentication required"}' });
+        if (p === '/auth/check') return route.fulfill({ status: 200, headers: cors, body: '{"ok":true}' });
+        if (p === '/jobs') return route.fulfill({ status: 200, headers: cors, body: '{"jobs":[],"items":[],"next_cursor":null}' });
+        return route.fulfill({ status: 200, headers: cors, body: '{}' });
+      });
+      await open(c.page, '#/settings');
+      await c.page.locator('#api-origin-input').fill(api);
+      await c.page.getByRole('button', { name: 'Use Live API origin' }).click();
+      await c.page.locator('#system-health').getByText(/HTTP 200/).first().waitFor({ timeout: 10000 });
+      await c.page.locator('#token-input').fill('fixture-token-0123456789');
+      await c.page.locator('#token-input').press('Enter');
+      await c.page.waitForFunction(() => !document.querySelector('#token-input'), null, { timeout: 10000 }).catch(() => {});
+      slow = true;
+      await c.page.getByRole('button', { name: 'Refresh health' }).click();
+      await c.page.evaluate(() => { location.hash = '#/submit'; });
+      const draft = c.page.locator('#wc-text');
+      await draft.waitFor({ timeout: 5000 });
+      await draft.fill('PRIVATE_SUBMIT_DRAFT');
+      reject = true;
+      // Enter in the job key submits while /healthz is still pending; POST /jobs answers 401.
+      await c.page.locator('#job-key').fill('PRIVATE_JOB_KEY');
+      await c.page.locator('#job-key').press('Enter');
+      await c.page.waitForFunction(() => /rejected the API token/.test(document.body.innerText), null, { timeout: 15000 });
+      await c.page.waitForFunction(() => !/Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 15000 });
+      await c.page.waitForTimeout(500);
+      const left = await c.page.evaluate(() => [...document.querySelectorAll('#view input, #view textarea')].map((n) => n.value).filter((v) => /PRIVATE_(SUBMIT_DRAFT|JOB_KEY)/.test(v)));
+      assert.deepEqual(left, [], 'a 401 clears the private draft even while a recheck is running');
+      await c.context.close();
+    });
+
     await check('a slow Refresh health does not pull focus back from a field the user moved to', async () => {
       const c = await fresh({}, true);
       const api = 'http://127.0.0.1:4606';
