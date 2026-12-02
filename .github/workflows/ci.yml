@@ -106,6 +106,8 @@ jobs:
         working-directory: frontend
       - run: npm run test:unit && npm run build
         working-directory: frontend
+      - name: console build output matches the tracked files
+        run: git diff --exit-code -- frontend/public leaseq/console
       - run: npx playwright install --with-deps chromium
         working-directory: frontend
       - name: original-engine sandbox regression checks
