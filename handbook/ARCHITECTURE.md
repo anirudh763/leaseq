@@ -58,10 +58,10 @@ flowchart LR
 |---|---|---|
 | Internet to the static site | nobody: no default API, no secrets, no server; a live API only by user-entered origin | `scripts/build_static_site.py:64` sets `leaseq-api-base` to `none` |
 | Operator to the HTTP API | holder of the one shared bearer token | `leaseq/security.py:61-62` (constant-time compare), `:83-106` (default-deny paths) |
-| API to PostgreSQL | API process; bundled worker also holds DB credentials | `leaseq/db.py:18-25`; `leaseq/worker.py:96-107` |
+| API to PostgreSQL | the API process and the bundled worker hold queue database credentials. The opt-in demo uses its own database (`LEASEQ_DEMO_DATABASE_URL`, `leaseq/api.py:67`). The sandbox holds an admin role that creates and drops run databases (`leaseq/sandbox_runtime.py:30`). | `leaseq/db.py:18-25`; `leaseq/worker.py:96-107` |
 | SDK worker to the API | token holder, HTTP only, no DB access | `leaseq/sdk.py:103-105` |
 | Browser to the sandbox gateway | loopback host and same Origin, plus a per-run capability | `leaseq/sandbox.py:45-65`, `:316` |
-| Job payloads, results and errors | untrusted data from API clients | `leaseq/dashboard/assets/app.js:14-16` renders them with `textContent` only |
+| Job payloads, results and errors | untrusted data from API clients | the dashboard renders them with `textContent` only, through the `el()` helper (`leaseq/dashboard/assets/app.js:118`) |
 
 ## Invariants
 
@@ -70,15 +70,24 @@ flowchart LR
 - **Prevents:** lease decisions made against a worker's clock, and job state kept outside the database.
 - **Rule:** Lease expiry and due-time checks use database `now()` in SQL (`leaseq/queue.py:27-28`). No client computes expiry. New job state is a column in `leaseq/schema.sql`, not process memory.
 
-### AD-2: The lease token fences every write [ADOPTED]
-- **Binds:** `queue.complete`, `queue.fail`, `queue.heartbeat`, and any new transition on a leased job.
+### AD-2: The lease token fences every worker write [ADOPTED]
+- **Binds:** `queue.complete`, `queue.fail`, `queue.heartbeat`, and any new worker-side transition on a leased job.
 - **Prevents:** a stale worker completing a job that was reclaimed (the "zombie completion").
-- **Rule:** Every write to a leased row matches the current `lease_token` (`leaseq/queue.py:129`, `:153`, `:172`). Only the claimer receives the token. `PUBLIC` columns never include it (`leaseq/queue.py:19-21`). The schema keeps `state = 'leased'` equivalent to a non-null token and a non-null expiry (`leaseq/schema.sql:21-22`).
+- **Rule:** Every write a worker makes to a leased row matches the current `lease_token` (`leaseq/queue.py:129`, `:153`, `:172`). Only two paths may change a leased row without the token:
+  - operator cancel (`leaseq/queue.py:368`);
+  - reclaim of an expired lease inside `claim` (`leaseq/queue.py:105`, `:112`).
 
-### AD-3: Only the domain core mutates queue tables [ADOPTED]
-- **Binds:** `api.py`, `worker.py`, `sandbox_runtime.py`, tools and tests.
-- **Prevents:** two mutation paths with different event or audit rules.
-- **Rule:** `jobs` and `job_events` change only through `leaseq/queue.py` and `leaseq/scheduling.py`. `job_events` is append-only (`leaseq/schema.sql:38-43`). The single exception is `worker.finish`, which inserts into `effects` inside the token-checked transaction (`leaseq/worker.py:96-107`). `_complete_without_token_check` is a negative control for `scripts/chaos.py --unfenced` only (`leaseq/worker.py:109-114`).
+  Only the claimer receives the token. `PUBLIC` columns never include it (`leaseq/queue.py:19-21`). The schema keeps `state = 'leased'` equivalent to a non-null token and a non-null expiry (`leaseq/schema.sql:21-22`).
+
+### AD-3: Each queue table has one owner [ADOPTED]
+- **Binds:** `api.py`, `operations.py`, `worker.py`, `local_demo.py`, `sandbox_runtime.py`.
+- **Prevents:** two mutation paths with different event, audit or idempotency rules.
+- **Rule:**
+  - **Owners.** `leaseq/queue.py` owns `jobs`, `job_events` and `worker_observations`. `leaseq/scheduling.py` owns `schedules` and its own occurrence insert into `jobs` (`leaseq/scheduling.py:77`). `operations.py` only reads.
+  - **Append-only events.** `job_events` is append-only (`leaseq/schema.sql:38-43`).
+  - **One exception.** `worker.finish` inserts into `effects` inside the token-checked transaction (`leaseq/worker.py:96-107`). `_complete_without_token_check` is a negative control for `scripts/chaos.py --unfenced` only (`leaseq/worker.py:109-114`).
+  - **Disposable databases.** Scripts and tests that run on a throwaway or dedicated demo database may seed it, reset it or drop its schema, for example `leaseq/local_demo.py:113`. They never do so on the live queue.
+  - **Reserved prefix.** The idempotency prefix `_leaseq_schedule/` belongs to the scheduler. Today only the HTTP layer rejects it (`leaseq/api.py:255`); see AUDIT F17.
 
 ### AD-4: Delivery is at least once [ADOPTED]
 - **Binds:** handlers in `worker.py`, `sdk.py` and `sdks/node`.
@@ -88,12 +97,18 @@ flowchart LR
 ### AD-5: The HTTP API denies access by default [ADOPTED]
 - **Binds:** every route added to `api.py` or `local_demo.py`.
 - **Prevents:** a new route that ships unauthenticated.
-- **Rule:** `security.access` returns `token` unless a path is in `OPEN_PATHS` or `PRODUCT_PATHS` (`leaseq/security.py:83-106`). Product paths are open for GET and HEAD only, and they serve the shell without job data. Middleware order is fixed in `leaseq/api.py:88-94`: telemetry, then headers, rate limit, auth, and body cap. A body is never parsed before auth.
+- **Rule:** `security.access` returns `token` for every request (`leaseq/security.py:98-106`) except these:
+  - GET and HEAD on `PRODUCT_PATHS`, which serve the shell without job data;
+  - `OPEN_PATHS` and everything under `/dashboard`;
+  - `/local-demo` for every method (`leaseq/security.py:102`), which is open to review, see AUDIT F16;
+  - GET on `/jobs` and `/stats` when `LEASEQ_PUBLIC_READ=1` (`leaseq/security.py:104`).
+
+  Adding to this list is an architecture change. Middleware order is fixed in `leaseq/api.py:88-94`: telemetry, then headers, rate limit, auth, and body cap. A body is never parsed before auth.
 
 ### AD-6: Every input is bounded [ADOPTED]
 - **Binds:** API models, list endpoints, the dashboard, the simulator and the sandbox.
 - **Prevents:** unbounded reads, bodies or loops.
-- **Rule:** Bodies are capped at 64 KiB (`leaseq/security.py:15`). Lists are capped at 100 (`leaseq/api.py:428`). Lease tokens are at most 64 characters (`leaseq/api.py:192`). The simulator allows 10,000 characters of text and 100 jobs (`leaseq/dashboard/assets/simulator.js:4-6`). A sandbox run has 4 workers, 128 jobs and 600 seconds (`leaseq/sandbox_runtime.py:438`, `:562`, `:408-410`). A new input gets a cap at its boundary.
+- **Rule:** Bodies are capped at 64 KiB (`leaseq/security.py:15`). Page sizes are capped per endpoint: 100 for workers and schedules (`leaseq/api.py:428`), 200 for jobs and 500 for events (`leaseq/queue.py:220-221`). Lease tokens are at most 64 characters (`leaseq/api.py:192`). The simulator allows 10,000 characters of text and 100 jobs (`leaseq/dashboard/assets/simulator.js:4-6`). A sandbox run has 4 workers, 128 jobs and 600 seconds (`leaseq/sandbox_runtime.py:438`, `:562`, `:408-410`). A new input gets a cap at its boundary.
 
 ### AD-7: `leaseq/dashboard/` is the only UI source, and `docs/` is generated [ADOPTED]
 - **Binds:** all dashboard and static-site changes.
@@ -118,7 +133,7 @@ flowchart LR
 ### AD-10: The API bearer token lives in page memory only [ADOPTED]
 - **Binds:** dashboard auth code and any future UI.
 - **Prevents:** tokens persisting in storage, cookies or URLs.
-- **Rule:** The token is held in memory and sent only in `Authorization`. Forget and any 401 clear the token and all job state (`leaseq/dashboard/assets/app.js:17-22`). Startup removes the legacy `sessionStorage` key (`leaseq/dashboard/assets/app.js:279`). Only the API origin may persist (`leaseq/dashboard/assets/app.js:38`).
+- **Rule:** The token is held in memory and sent only in `Authorization`. Forget and any 401 clear the token and all job state (`leaseq/dashboard/assets/app.js:356`). Startup removes the legacy `sessionStorage` key (`leaseq/dashboard/assets/app.js:279`). Only the API origin may persist (`leaseq/dashboard/assets/app.js:38`).
 
 ### AD-11: The recovery console is loopback-only and capability-gated [ADOPTED]
 - **Binds:** `frontend/`, `leaseq/sandbox.py`, `leaseq/sandbox_runtime.py`.
@@ -139,7 +154,7 @@ flowchart LR
 |---|---|
 | Errors | The API returns `{"detail": …}` with 401, 404, 409 or 422. A lease mismatch is 409 (`leaseq/api.py:219`). |
 | Ids and time | Job ids are bigint. Times are `TIMESTAMPTZ` from the database. JSON carries ISO-8601 with a timezone. |
-| Idempotency | Every create takes an `Idempotency-Key` of up to 200 characters. A replay returns the original row. |
+| Idempotency | Every client create takes an `Idempotency-Key` of up to 200 characters. A replay returns the original row. The only exception is `POST /demo/jobs` (`leaseq/api.py:334`), which uses fixed sample keys. |
 | UI copy | Follow the owner copy rule in `AGENTS.md`: concise labels, no narration, and only numbers that were measured. |
 | Tests | A protection needs a failing test and an entry in `tools/sabotage.py`. A UI change keeps axe at 0 violations in light and dark. |
 
