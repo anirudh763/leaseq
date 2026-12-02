@@ -2454,7 +2454,7 @@ async function loadVersion() {
     const response = await api("/healthz", { timeoutMs: 2500 });
     if (response.status === 200 && response.body?.ok) {
       if (response.body.local_demo_available && ['127.0.0.1','localhost','[::1]'].includes(location.hostname)) { await readLocalDemo(); if (app.localDemo && app.route.direct) renderView(false); }
-      app.apiAvailability = "available";
+      app.apiAvailability = "available"; if (!app.modeUserChoice) app.mode = "live";
       if (response.body.version) { app.version = String(response.body.version); $("version").textContent = `leaseq ${app.version}`; if ($("conn-version")) $("conn-version").textContent = app.version; }
       syncModeChrome();
       // Settings polls only with a token; probe once so its status settles instead of "Checking".
@@ -2522,7 +2522,8 @@ document.addEventListener("DOMContentLoaded", init);
 function viewSystem() {
   const refresh = el('button', { type: 'button', class: 'btn', text: 'Refresh health' });
   refresh.addEventListener('click', async () => {
-    if (!(app.apiOrigin && app.mode === 'live')) return refreshSystem();
+    // An automatic fall-back to Simulator (API down at load) still has an origin to recheck.
+    if (!(app.apiOrigin && (app.mode === 'live' || !app.modeUserChoice))) return refreshSystem();
     // recheckApi re-renders Settings, which replaces this button; keep keyboard focus on its replacement.
     await recheckApi();
     // Only if focus was lost to the re-render; never pull it back from where the user moved it.
