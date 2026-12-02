@@ -62,7 +62,7 @@ flowchart LR
 | API to PostgreSQL | the API process and the bundled worker hold queue database credentials. The opt-in demo uses its own database (`LEASEQ_DEMO_DATABASE_URL`, `leaseq/api.py:67`). The sandbox holds an admin role that creates and drops run databases (`leaseq/sandbox_runtime.py:30`). | `leaseq/db.py:18-25`; `leaseq/worker.py:96-107` |
 | SDK worker to the API | token holder, HTTP only, no DB access | `leaseq/sdk.py:103-105` |
 | Browser to the sandbox gateway | loopback host and same Origin, plus a per-run capability | `leaseq/sandbox.py:45-65`, `:316` |
-| Job payloads, results and errors | untrusted data from API clients | the dashboard renders them with `textContent` only, through the `el()` helper (`leaseq/dashboard/assets/app.js:118`) |
+| Job payloads, results and errors | untrusted data from API clients | the dashboard renders them with `textContent` only, through the `el()` helper (`leaseq/dashboard/assets/app.js:124`) |
 
 ## Invariants
 
@@ -117,7 +117,7 @@ flowchart LR
 - **Prevents:** the hosted site drifting from the served dashboard, and broken service-worker digests.
 - **Rule:** Edit `leaseq/dashboard/`, then run `python scripts/build_static_site.py`, which copies the listed UI files from `SOURCE` to `OUTPUT` (`scripts/build_static_site.py:16-17`, `:47`). CI fails if `docs/` differs from the generated output (`.github/workflows/ci.yml:170-171`). Never edit a generated file in `docs/` by hand. Three files are maintained by hand and still served publicly: `docs/hosting.md`, `docs/cloudflared.example.yml` and `docs/bench/`. The dashboard stays framework-free, with no CDN and no build step.
 
-### AD-8: The static deploy has no default API, and its UI must say so [ADOPTED from the AGENTS.md owner rules; the live site violates it, see AUDIT.md]
+### AD-8: The static deploy has no default API, and its UI must say so [ADOPTED from the AGENTS.md owner rules]
 - **Binds:** `app.js` routes and chrome when `STATIC_API_DISABLED` (`leaseq/dashboard/assets/app.js:44`).
 - **Prevents:** a public page that shows live-API states, links or controls that cannot work there.
 - **Rule:** When `leaseq-api-base` is `none`, the page starts in the simulator with no API. A live API is opt-in: the person enters an origin, and only that origin persists (`leaseq/dashboard/assets/app.js:36-43`). Until then:
@@ -125,17 +125,17 @@ flowchart LR
   - the page shows no "API unreachable" state;
   - it links to no same-origin server path such as `/docs`, `/openapi.json` or `/settings?…`.
 
-  `build_static_site.py` rewrites only the `index.html` link (`scripts/build_static_site.py:60-63`). Anything that `app.js` builds must check the flag itself.
+  `build_static_site.py` rewrites only the `index.html` link (`scripts/build_static_site.py:60-63`). Anything that `app.js` builds must check the flag itself, through `noApi()` (`leaseq/dashboard/assets/app.js:51`); `simulatorOnly()` routes live-only hashes to the simulator (`leaseq/dashboard/assets/app.js:530`).
 
-### AD-9: The simulator never calls the API [ADOPTED; the live site violates the label rule, see AUDIT.md F7]
+### AD-9: The simulator never calls the API [ADOPTED]
 - **Binds:** `leaseq/dashboard/assets/simulator.js` and every view that renders simulator state.
 - **Prevents:** synthetic results being mistaken for queue evidence, and simulator traffic reaching a live API.
-- **Rule:** The simulator is an in-memory model with virtual time and no network calls (`leaseq/dashboard/assets/simulator.js:2`). Its screens carry one synthetic label. Today they carry several (`leaseq/dashboard/assets/app.js:778`, `:780`, `:872-873`). Simulator output is never sent to the API.
+- **Rule:** The simulator is an in-memory model with virtual time and no network calls (`leaseq/dashboard/assets/simulator.js:2`). Its screens carry one synthetic label, the "Browser Simulator" heading (`leaseq/dashboard/assets/app.js:904`). Simulator output is never sent to the API.
 
 ### AD-10: The API bearer token lives in page memory only [ADOPTED]
 - **Binds:** dashboard auth code and any future UI.
 - **Prevents:** tokens persisting in storage, cookies or URLs.
-- **Rule:** The token is held in memory and sent only in `Authorization`. Forget and any 401 clear the token and all job state (`leaseq/dashboard/assets/app.js:356`). Startup removes the legacy `sessionStorage` key (`leaseq/dashboard/assets/app.js:279`). Only the API origin may persist (`leaseq/dashboard/assets/app.js:38`).
+- **Rule:** The token is held in memory and sent only in `Authorization`. Forget and any 401 clear the token and all job state (`leaseq/dashboard/assets/app.js:363`). Startup removes the legacy `sessionStorage` key (`leaseq/dashboard/assets/app.js:285`). Only the API origin may persist (`leaseq/dashboard/assets/app.js:38`).
 
 ### AD-11: The recovery console is loopback-only and capability-gated [ADOPTED]
 - **Binds:** `frontend/`, `leaseq/sandbox.py`, `leaseq/sandbox_runtime.py`.
@@ -166,7 +166,6 @@ flowchart LR
 - **Hosted API and database.** Cloud mapping (RDS, SQS, EventBridge) is only a proposal; see Reference detail. It waits for an owner cost decision.
 - **Numeric fencing for external services.** This waits for a downstream that can store epochs.
 - **Static-only route set.** Choosing which `#/` routes exist on the static deploy is left to the fix phase under AD-8.
-- **Open question.** The DECISIONS.md row "Keep token persistence opt-in" (sessionStorage) contradicts the code and AD-10. The owner should retire that row.
 - **Open question.** Two static hosts (Vercel and GitHub Pages) serve the same `docs/`. The owner should decide whether to keep both.
 
 ## Reference detail

@@ -263,19 +263,12 @@ async function checkLanding(page, width, theme) {
     }
     report.legacyAuthLinks = 2;
 
-    // Deliberate no-endpoint behavior: no registration request, local draft only.
+    // Deliberate no-endpoint behavior: with no endpoint there is nothing to
+    // express interest to, so the control is not offered and nothing is sent.
     await page.goto(base + '#/app/connection', {waitUntil:'networkidle'});
-    await page.getByRole('button',{name:'Express interest'}).click();
-    await page.locator('#interest-email').fill('operator@example.test');
-    await page.locator('#interest-size').selectOption({label:'2–5'});
-    await page.locator('#interest-use').fill('Evaluate worker queue recovery');
-    await page.locator('#interest-submit').click();
-    await page.getByText(/No endpoint is configured/).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Express interest'}).count(),0);
     assert.equal(receiverBodies.length,0);
-    await page.locator('#interest-save-draft').click();
-    await page.getByText(/Draft saved on this browser only/).waitFor();
-    await page.locator('#team-interest-dialog').getByRole('button',{name:'Close'}).click();
-    report.interest.unconfigured='no network; explicitly saved local draft; no enrollment claim';
+    report.interest.unconfigured='control hidden without an endpoint; no network';
 
     // Owned local receiver: only a positive JSON receipt is reported as received.
     const interestContext=await browser.newContext();const interestPage=await interestContext.newPage();

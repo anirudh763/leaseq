@@ -170,6 +170,7 @@ jobs:
           python scripts/build_static_site.py
           git diff --exit-code -- docs leaseq/dashboard/sw.js
           node tests/e2e/revenue_pwa.e2e.js
+          PORT=4471 node tests/e2e/static_usable.e2e.js
 
   # The real Docker stack (postgres, API, worker) end to end. The demo feeder is
   # scaled to 0 so the browser test starts from an empty queue.

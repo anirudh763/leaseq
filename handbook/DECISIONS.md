@@ -14,7 +14,7 @@
 | Durable schedules use persisted five-field UTC cron state. | A pinned cron parser, bounded polling and atomic occurrence/advance limit duplicate dispatch and outage catch-up. Execution still depends on an API poller and workers being up. |
 | A repeated idempotency key identifies the original intent. | Replays return the existing job or schedule unchanged. A new schedule intent receives a fresh key; ambiguous retries reuse the original key. |
 | Ship Python and Node SDK source locally, without claiming publication. | The checked-in clients and examples can run against a local API; PyPI/npm distribution has not been performed. |
-| Keep token persistence opt-in. | The default is page memory; sessionStorage lasts for the tab and is readable by same-origin scripts. Forget and 401 clear sensitive state. |
+| Keep the API token in page memory only. | Nothing stores it. Startup removes the legacy sessionStorage key, and Forget or any 401 clears the token and job state (ARCHITECTURE.md AD-10). |
 | Keep the chaos lab local and isolated. | The one-run, four-worker, 128-job, three-extra-batch and 10-minute limits constrain resource use. Four original worker processes and the original queue/API run on an owned disposable database. |
 | Require capability, same-origin/header checks, body cap and mutation rate control in the lab. | The 64 KiB cap and rate policy bound request cost. This does not make the lab suitable for public Internet access. |
 | Reserve valid-owner cleanup after rate exhaustion. | Abuse controls must still let the owner stop/reap the active run; the exception grants no other action or database access. |

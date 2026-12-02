@@ -59,4 +59,48 @@ check(() => assert.equal(batch.job.id,2));
 check(() => assert.equal(Q.counts(batch).done,1));
 while(Q.counts(batch).total<100)Q.enqueueBatch(batch,'bounded',Math.min(10,100-Q.counts(batch).total));
 check(() => assert.throws(()=>Q.enqueueBatch(batch,'overflow',1),/at most 100/));
+// Empty or whitespace-only text is rejected instead of enqueued silently (AUDIT F20).
+check(() => assert.throws(() => Q.enqueue(Q.fresh(''), ''), /Enter text/));
+check(() => assert.throws(() => Q.enqueue(Q.fresh(''), ' \n\t'), /Enter text/));
+check(() => assert.throws(() => Q.enqueueBatch(Q.fresh(''), '', 2), /Enter text/));
+check(() => assert.throws(() => Q.runRecovery('   '), /Enter text/));
+// available() reports only the steps that are valid now (AUDIT F5).
+const on = (model) => Object.entries(Q.available(model)).filter(([, ok]) => ok).map(([name]) => name).sort();
+let a = Q.fresh('alpha');
+check(() => assert.deepEqual(on(a), ['advance', 'batch', 'enqueue']));
+Q.enqueue(a);
+check(() => assert.deepEqual(on(a), ['advance', 'batch', 'claim-a', 'claim-b', 'enqueue']));
+Q.claim(a, 'worker-a');
+check(() => assert.deepEqual(on(a), ['advance', 'batch', 'complete', 'crash', 'enqueue', 'fail', 'heartbeat']));
+Q.crash(a, 'worker-a');
+check(() => assert.deepEqual(on(a), ['advance', 'batch', 'enqueue', 'stale']));
+Q.advance(a, Q.leaseMs + 1);
+check(() => assert.deepEqual(on(a), ['advance', 'batch', 'claim-b', 'enqueue', 'stale']));
+a.paused = true;
+check(() => assert.deepEqual(on(a), []));
+// A failed attempt records its error on the job, and replay targets a chosen dead job.
+let d = Q.fresh('dead one'); Q.enqueue(d); Q.enqueue(d, 'other');
+for (let i = 0; i < 3; i++) { Q.claim(d, 'worker-a'); Q.fail(d, d.job.token, 'worker-a'); Q.advance(d, 30000); }
+check(() => assert.equal(d.jobs[0].state, 'dead'));
+check(() => assert.equal(d.jobs[0].lastError, 'simulated handler failure'));
+check(() => assert.deepEqual(on(d).includes('replay'), true));
+Q.replay(d, 1, 1);
+check(() => assert.equal(d.jobs[0].state, 'queued'));
+check(() => assert.throws(() => Q.replay(d, 1, 2), /Only a dead/));
+// A snapshot survives a JSON round trip (reload) and keeps the current job and lease (AUDIT F6).
+let r = Q.fresh('keep me'); Q.enqueue(r); Q.enqueue(r, 'second'); Q.claim(r, 'worker-a'); Q.crash(r, 'worker-a');
+const back = Q.restore(JSON.parse(JSON.stringify(Q.snapshot(r))));
+check(() => assert.equal(back.job.id, r.job.id));
+check(() => assert.equal(back.job, back.jobs.find((job) => job.id === r.job.id)));
+check(() => assert.equal(back.now, r.now));
+check(() => assert.equal(back.workers['worker-a'].alive, false));
+check(() => assert.deepEqual(on(back), on(r)));
+Q.advance(back, Q.leaseMs + 1); Q.claim(back, 'worker-b');
+check(() => assert.equal(back.job.attempts, 2));
+// Anything malformed is refused, never half-loaded.
+for (const bad of [null, 'x', {}, { ...Q.snapshot(r), jobs: 'no' }, { ...Q.snapshot(r), jobs: [{ id: 1, state: 'exploded' }] },
+  { ...Q.snapshot(r), jobs: Array.from({ length: 101 }, (_, i) => ({ ...Q.snapshot(r).jobs[0], id: i + 1 })) },
+  { ...Q.snapshot(r), events: [{}] }, { ...Q.snapshot(r), now: -1 }, { ...Q.snapshot(r), job: 999 }]) {
+  check(() => assert.equal(Q.restore(bad), null));
+}
 console.log(JSON.stringify({ checks }));

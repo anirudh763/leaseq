@@ -11,7 +11,7 @@
     events: [], eventsDropped:0, text, staleToken: null,
   });
   function validateText(text) {
-    if (typeof text !== 'string') throw new Error('Enter text for the sample word-count job.');
+    if (typeof text !== 'string' || !text.trim()) throw new Error('Enter text for the sample word-count job.');
     if (text.length > MAX_TEXT) throw new Error(`The simulator accepts at most ${MAX_TEXT.toLocaleString()} characters.`);
   }
   function push(model, message) { model.events.push(message); if(model.events.length>100){const dropped=model.events.splice(0,model.events.length-100).length;model.eventsDropped=Math.min(Number.MAX_SAFE_INTEGER,model.eventsDropped+dropped);} return model; }
@@ -86,14 +86,17 @@
   function fail(model, token, workerId, reason = 'simulated handler failure') {
     guard(model); const job = model.job;
     if (!job || job.state !== 'leased' || job.token !== token || job.worker !== workerId) return push(model, `Failure report from ${workerId} rejected: it does not match the current lease.`);
+    job.lastError = reason;
     if (job.attempts >= job.maxAttempts) { job.state = 'dead'; job.worker = null; job.token = null; job.leaseExpiresAt = null; return push(model, `Attempt ${job.attempts} failed (${reason}); job moved to the dead-letter queue.`); }
     job.state = 'queued'; job.worker = null; job.token = null; job.leaseExpiresAt = null;
     job.runAfter = model.now + Math.min(30000, 1000 * (2 ** Math.min(job.attempts - 1, 5)));
     return push(model, `Attempt ${job.attempts} failed (${reason}); retry becomes available at virtual time ${job.runAfter} ms.`);
   }
-  function replay(model, extraAttempts = 1) {
-    guard(model); const job = model.job;
+  function replay(model, extraAttempts = 1, jobId = null) {
+    guard(model);
+    const job = jobId === null ? (model.job?.state === 'dead' ? model.job : model.jobs.find((entry) => entry.state === 'dead')) : model.jobs.find((entry) => entry.id === jobId);
     if (!job || job.state !== 'dead') throw new Error('Only a dead simulated job can be replayed.');
+    model.job = job;
     if (!Number.isInteger(extraAttempts) || extraAttempts < 1 || extraAttempts > 5 || job.attempts + extraAttempts > 100) throw new Error('Add 1 to 5 bounded attempts; the lifetime limit is 100 attempts.');
     const previous = job.maxAttempts;
     job.maxAttempts = job.attempts + extraAttempts; job.state = 'queued'; job.runAfter = model.now; job.token = null; job.worker = null; job.leaseExpiresAt = null;
@@ -110,6 +113,48 @@
     complete(model, model.job.token, 'worker-b');
     return model;
   }
+  // The steps that would change state right now; the UI enables only these.
+  function available(model) {
+    const job = model.job, live = (id) => !!model.workers[id]?.alive, ready = !model.paused;
+    const due = (entry) => (entry.state === 'queued' && (!entry.runAfter || entry.runAfter <= model.now)) || (entry.state === 'leased' && entry.leaseExpiresAt <= model.now);
+    const claimable = model.jobs.some(due), holder = job?.state === 'leased' && live(job.worker) ? job.worker : null;
+    const room = model.jobs.length < MAX_JOBS;
+    return Object.freeze({
+      enqueue: ready && room, batch: ready && room, advance: ready,
+      'claim-a': ready && claimable && live('worker-a'), 'claim-b': ready && claimable && live('worker-b'),
+      heartbeat: ready && !!holder, crash: ready && !!holder, complete: ready && !!holder, fail: ready && !!holder,
+      stale: ready && !!model.staleToken, replay: ready && model.jobs.some((entry) => entry.state === 'dead'),
+    });
+  }
+  // Reload support: a plain-JSON copy with the current job stored by id.
+  function snapshot(model) { return { ...model, job: model.job ? model.job.id : null }; }
+  const STATES = new Set(['queued', 'leased', 'done', 'dead']);
+  const count = (v) => Number.isSafeInteger(v) && v >= 0;
+  const opt = (v, ok) => v === null || v === undefined || ok(v);
+  const lease = (v) => typeof v === 'string' && /^lease-\d{1,15}$/.test(v);
+  const str = (v) => typeof v === 'string' && v.length <= MAX_TEXT;
+  // Rebuilds a model from untrusted storage; anything off-shape returns null.
+  function restore(raw) {
+    try {
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.jobs) || raw.jobs.length > MAX_JOBS || !Array.isArray(raw.events) || raw.events.length > 100) return null;
+      if (![raw.now, raw.nextId, raw.fence, raw.eventsDropped].every(count) || typeof raw.paused !== 'boolean' || !str(raw.text) || !raw.events.every(str)) return null;
+      const jobs = raw.jobs.map((j) => {
+        if (!j || !count(j.id) || !STATES.has(j.state) || !count(j.attempts) || !count(j.maxAttempts) || !str(j.payload?.text)) throw new Error('job');
+        if (!opt(j.worker, (w) => w === 'worker-a' || w === 'worker-b') || !opt(j.leaseExpiresAt, count) || !opt(j.runAfter, count) || !opt(j.token, lease) || !opt(j.lastError, str)) throw new Error('job');
+        if (!opt(j.result, (r) => count(r.words) && count(r.lines))) throw new Error('job');
+        return { id: j.id, kind: 'word_count', payload: { text: j.payload.text }, state: j.state, attempts: j.attempts, maxAttempts: j.maxAttempts,
+          worker: j.worker ?? null, leaseExpiresAt: j.leaseExpiresAt ?? null, token: j.token ?? null, result: j.result ? { words: j.result.words, lines: j.result.lines } : null,
+          runAfter: j.runAfter ?? null, lastError: j.lastError ?? null };
+      });
+      const job = raw.job === null ? null : jobs.find((j) => j.id === raw.job);
+      if (raw.job !== null && !job) return null;
+      const workers = {};
+      for (const id of ['worker-a', 'worker-b']) { if (typeof raw.workers?.[id]?.alive !== 'boolean') return null; workers[id] = { alive: raw.workers[id].alive }; }
+      if (!opt(raw.staleToken, lease)) return null;
+      return { now: raw.now, paused: raw.paused, nextId: raw.nextId, fence: raw.fence, job, jobs, workers, events: raw.events.slice(),
+        eventsDropped: raw.eventsDropped, text: raw.text, staleToken: raw.staleToken ?? null };
+    } catch { return null; }
+  }
   function persistable(model) {
     if (!model?.job) return null;
     return { state:model.job.state, attempts:model.job.attempts, maxAttempts:model.job.maxAttempts,
@@ -121,5 +166,5 @@
       leased:model.jobs.filter((job)=>job.state==='leased').length,done:model.jobs.filter((job)=>job.state==='done').length,
       dead:model.jobs.filter((job)=>job.state==='dead').length});
   }
-  window.LeaseQSimulator = Object.freeze({ fresh, enqueue, enqueueBatch, claim, heartbeat, crash, advance, complete, fail, replay, runRecovery, persistable, counts, maxText: MAX_TEXT, maxJobs:MAX_JOBS, maxBatch:MAX_BATCH, leaseMs: LEASE_MS });
+  window.LeaseQSimulator = Object.freeze({ fresh, enqueue, enqueueBatch, claim, heartbeat, crash, advance, complete, fail, replay, runRecovery, persistable, counts, available, snapshot, restore, maxText: MAX_TEXT, maxJobs:MAX_JOBS, maxBatch:MAX_BATCH, leaseMs: LEASE_MS });
 })();
