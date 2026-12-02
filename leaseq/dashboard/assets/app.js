@@ -297,11 +297,13 @@ function syncModeChrome() {
   const state = app.conn;
   const localDemo = app.localDemo && (demoWorkspace() || app.route.name === 'overview' || app.route.name === 'reports' && reportSource() === 'demo');
   const s = $("conn-status");
-  const text = !localDemo && noApi() ? (app.mode === "live" ? "No API" : "Simulator") : localDemo ? (app.localDemoError ? "Demo disconnected" : "Demo connected") : { unknown: "Checking connection", token: "Connected with token", public: "Reading without token",
+  // A chosen Simulator runs no Live API checks, so the connection state would never settle.
+  const chosenSimulator = !localDemo && app.mode === "simulator" && app.modeUserChoice;
+  const text = chosenSimulator ? "Simulator" : !localDemo && noApi() ? (app.mode === "live" ? "No API" : "Simulator") : localDemo ? (app.localDemoError ? "Demo disconnected" : "Demo connected") : { unknown: "Checking connection", token: "Connected with token", public: "Reading without token",
                  "needs-token": "Not connected", offline: "API unreachable" }[state];
-  const connected = localDemo ? !app.localDemoError : state === "token" || state === "public";
+  const connected = localDemo ? !app.localDemoError : !chosenSimulator && (state === "token" || state === "public");
   const checking = !localDemo && state === "unknown";
-  const neutral = checking || (!localDemo && noApi());
+  const neutral = checking || chosenSimulator || (!localDemo && noApi());
   s.className = `conn ${connected ? "ok" : neutral ? "" : "warn"}`;
   s.replaceChildren(icon(connected ? "done" : neutral ? "queued" : "dead"),
                     el("span", { text }));
