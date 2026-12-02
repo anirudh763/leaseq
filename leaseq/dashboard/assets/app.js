@@ -43,6 +43,12 @@ function initialApiOrigin() {
 }
 const STATIC_API_DISABLED = document.querySelector('meta[name="leaseq-api-base"]')?.content.trim() === "none";
 const INITIAL_API_ORIGIN = initialApiOrigin();
+const SIMULATOR_HASH = "#/app?mode=simulator";
+const SIMULATOR_KEY = "leaseq:simulator:v1";
+// Reload keeps the simulation for this tab (AUDIT F6); storage may be blocked.
+function restoredSimulator() { try { return window.LeaseQSimulator?.restore(JSON.parse(sessionStorage.getItem(SIMULATOR_KEY))) || null; } catch { return null; } }
+// Static build with no API origin entered: only the simulator and Settings work (AD-8).
+const noApi = () => STATIC_API_DISABLED && !app.apiOrigin;
 
 const LANES = [
   { id: "", label: "All", count: (c) => c.total },
@@ -58,7 +64,7 @@ const app = {
   apiAvailability: INITIAL_API_ORIGIN ? "unknown" : "unavailable",
   mode: INITIAL_API_ORIGIN ? "live" : "simulator",
   modeUserChoice: false,
-  simulator: window.LeaseQSimulator?.fresh(DEFAULT_SIM_TEXT) || null,
+  simulator: restoredSimulator() || window.LeaseQSimulator?.fresh(DEFAULT_SIM_TEXT) || null,
   simulation: null,
   token: null,
   profile: null,
@@ -291,12 +297,13 @@ function syncModeChrome() {
   const state = app.conn;
   const localDemo = app.localDemo && (demoWorkspace() || app.route.name === 'overview' || app.route.name === 'reports' && reportSource() === 'demo');
   const s = $("conn-status");
-  const text = localDemo ? (app.localDemoError ? "Demo disconnected" : "Demo connected") : { unknown: "Checking connection", token: "Connected with token", public: "Reading without token",
+  const text = !localDemo && noApi() ? (app.mode === "live" ? "No API" : "Simulator") : localDemo ? (app.localDemoError ? "Demo disconnected" : "Demo connected") : { unknown: "Checking connection", token: "Connected with token", public: "Reading without token",
                  "needs-token": "Not connected", offline: "API unreachable" }[state];
   const connected = localDemo ? !app.localDemoError : state === "token" || state === "public";
   const checking = !localDemo && state === "unknown";
-  s.className = `conn ${connected ? "ok" : checking ? "" : "warn"}`;
-  s.replaceChildren(icon(connected ? "done" : checking ? "queued" : "dead"),
+  const neutral = checking || (!localDemo && noApi());
+  s.className = `conn ${connected ? "ok" : neutral ? "" : "warn"}`;
+  s.replaceChildren(icon(connected ? "done" : neutral ? "queued" : "dead"),
                     el("span", { text }));
   $("forget-token").hidden = !app.token;
 
@@ -481,6 +488,11 @@ function onLocationChange() {
   const key = window.location.hash || (productLocation() ? window.location.pathname + window.location.search : '#/');
   if (key === "#main") { $("main").focus({ preventScroll: true }); return; }
   if (key.startsWith("#") && !key.startsWith("#/")) { const target = document.getElementById(key.slice(1)); if (target) { target.scrollIntoView(); if (LANDING_SECTIONS.has(key.slice(1))) target.querySelector("h2").focus({preventScroll:true}); return; } }
+  if (key.startsWith("#/") && simulatorOnly(parseLocation(window.location))) {
+    history.replaceState(null, "", window.location.pathname + window.location.search + SIMULATOR_HASH);
+    onLocationChange();
+    return;
+  }
   if (key === app.routeKey) return;
   const prev = app.route;
   app.routeKey = key;
@@ -498,6 +510,9 @@ function onLocationChange() {
     app.simulator = LeaseQSimulator.runRecovery(DEFAULT_SIM_TEXT);
     app.simulation = LeaseQSimulator.persistable(app.simulator);
     try { sessionStorage.setItem("leaseq:guest-simulation:v1", JSON.stringify(app.simulation)); } catch { /* The running simulator keeps the result in memory. */ }
+    // Run once: a reload must keep the simulation, not start it again.
+    history.replaceState(null, "", location.pathname + location.search + SIMULATOR_HASH);
+    app.routeKey = SIMULATOR_HASH;
   }
   if (app.route.name === "landing" || app.demo) stopPolling();
   else if (!document.hidden) startPolling();
@@ -512,6 +527,14 @@ function onLocationChange() {
   renderView(!sameScreen && (app.route.name !== "landing" || !!app.view));
   if (LANDING_SECTIONS.has(key.slice(1))) document.getElementById(key.slice(1))?.scrollIntoView();
   pollNow();
+}
+
+// Without an API, live-only screens open the simulator instead of an empty shell.
+function simulatorOnly(route) {
+  if (!noApi() || route.params?.get("mode") === "live" || route.name === "landing") return false;
+  if (route.canonical) return route.canonical !== "settings";
+  if (route.name === "system") return true;
+  return ["jobs", "job", "submit", "operations"].includes(route.name) && !(location.hash.startsWith("#/app?") && route.params.get("mode") === "simulator");
 }
 
 // Navigation inside the Jobs screen (filters): a new history entry, same screen.
@@ -532,7 +555,12 @@ function pushJobsFilters() {
 
 const TITLES = { landing: "LeaseQ", jobs: "Jobs", submit: "New job", operations: "Workers", connection: "Settings", notfound: "Not found", invalidid: "Invalid job ID" };
 
+function simulatorScreen() {
+  return app.mode === "simulator" && !app.route.canonical && !app.route.direct && ["jobs", "job", "submit", "operations"].includes(app.route.name);
+}
+
 function screenTitle() {
+  if (simulatorScreen() || app.demo) return "Browser Simulator";
   if (app.route.canonical) return { overview: 'Overview', workbench: 'Workbench', reports: 'Reports', settings: 'Settings' }[app.route.canonical];
   if (app.localDemo && app.route.direct && !app.token) return {overview:'Queue operations', leases:'Lease ownership', 'dead-letter':'Failed jobs', system:'Health and Metrics'}[app.route.page];
   if (app.route.direct) return { overview: 'Live Queue Overview', leases: 'Active Workers and Lease/Lock Inspector', 'dead-letter': 'Failed Job Replay and Triage', system: 'Health and Metrics' }[app.route.page];
@@ -554,16 +582,20 @@ function renderChrome() {
   right.replaceChildren(el("span", { class: "profile-badge", text: app.profile ? `Local profile: ${app.profile.email}` : app.demo ? "Synthetic demo session" : "No local profile" }));
   if (app.profile || app.demo) { const logout = el("button", { id: "profile-logout", class: "btn", type: "button", text: "Log out" }); logout.addEventListener("click", logoutProfile); right.append(logout); }
   $("settings-utilities").hidden = app.route.name !== 'connection';
-  document.title = `${title} – LeaseQ`;
+  document.title = inPublic ? "LeaseQ" : `${title} – LeaseQ`;
   const active = app.route.canonical || (app.route.name === 'connection' || app.route.name === 'system' ? 'settings' : 'workbench');
+  const simOnly = noApi();
   for (const a of document.querySelectorAll('[data-canonical]')) {
     const page = a.dataset.canonical;
-    a.href = page === 'workbench' && app.lastWorkbenchHref ? app.lastWorkbenchHref : workspaceHref(page);
+    const item = a.closest('li');
+    if (item) item.hidden = simOnly && (page === 'overview' || page === 'reports');
+    if (page === 'workbench' && a.closest('[data-nav]')) a.textContent = simOnly ? 'Simulator' : 'Workbench';
+    a.href = simOnly ? ({ workbench: SIMULATOR_HASH, settings: workspaceHref('settings') }[page] || '#/') : page === 'workbench' && app.lastWorkbenchHref ? app.lastWorkbenchHref : workspaceHref(page);
     if (a.closest('[data-nav]') && page === active) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   const crumbs = $("crumbs");
-  const items = [el("li", {}, el("a", { href: "#/jobs", text: "LeaseQ" }))];
+  const items = [el("li", {}, el("a", { href: simOnly ? "#/" : "#/jobs", text: "LeaseQ" }))];
   if (app.route.name === "job") items.push(el("li", {}, el("a", { href: app.lastJobsHash, text: "Jobs" })));
   items.push(el("li", {}, el("span", { "aria-current": "page", text: title })));
   crumbs.replaceChildren(...items);
@@ -602,7 +634,22 @@ function reconcileChildren(parent, nextNodes) {
 
 // Build the current screen from app state. moveFocus: a new screen (focus its H1,
 // scroll to top); false: the same screen redrawn (for example after Forget).
+// During a background health recheck only, a re-render keeps the field the user is typing in
+// (same id, value and caret). Everywhere else a re-render must win: a 401 or Forget clears private
+// drafts, and restoring them would undo that.
 function renderView(moveFocus) {
+  const a = document.activeElement;
+  const keep = app.recheckInFlight && !moveFocus && a && a.id && $("view")?.contains(a) && ["INPUT", "TEXTAREA", "SELECT"].includes(a.tagName)
+    ? { id: a.id, value: a.value, start: a.selectionStart, end: a.selectionEnd } : null;
+  renderViewNow(moveFocus);
+  if (!keep) return;
+  const n = document.getElementById(keep.id);
+  if (!n || n === a) return;
+  n.value = keep.value; n.focus();
+  try { n.setSelectionRange(keep.start, keep.end); } catch { /* not a text field */ }
+}
+
+function renderViewNow(moveFocus) {
   renderChrome();
   const view = $("view");
   document.querySelector(".shell").classList.toggle("public-page", app.route.name === "landing");
@@ -611,9 +658,12 @@ function renderView(moveFocus) {
                   notfound: viewNotFound, invalidid: viewInvalidId }[app.route.name];
   const demo = demoWorkspace();
   const content = demo ? app.localDemo ? viewLocalPostgresDemo() : [h1(screenTitle()), el('p', { id: 'demo-unavailable', role: 'status', text: app.apiAvailability === 'unknown' ? 'Checking availability of the isolated PostgreSQL demo…' : 'The isolated PostgreSQL demo is unavailable here. Connect to an authorized API in Settings, or use the browser simulator.' }), el('a', { href: '#/app?mode=simulator', text: 'Open browser simulator' })] : build();
-  view.replaceChildren(...content.filter((n) => n !== null && n !== undefined && n !== ""));
+  // Live mode on a site with no API: one notice instead of a live shell with dead controls.
+  const noApiShell = noApi() && app.mode === "live" && ["jobs", "submit", "operations", "overview", "reports", "system"].includes(app.route.name);
+  view.replaceChildren(...(noApiShell ? [h1(screenTitle()), connectionNotice("")] : content).filter((n) => n !== null && n !== undefined && n !== ""));
   if (app.route.canonical) view.querySelector('h1').textContent = screenTitle();
-  if (app.route.canonical === 'workbench' || (!app.route.canonical && ['jobs','job','operations','submit'].includes(app.route.name))) view.querySelector('h1').after(workbenchTabs());
+  if (noApiShell) { app.view = app.route.name; if (moveFocus) { window.scrollTo(0, 0); focusH1(); } return; }
+  if (!noApi() && (app.route.canonical === 'workbench' || (!app.route.canonical && !simulatorRoute && !app.demo && ['jobs','job','operations','submit'].includes(app.route.name)))) view.querySelector('h1').after(workbenchTabs());
   if (demo) renderLocalPostgresDemo();
   if (app.route.name === 'overview') renderOverviewStatus();
   if (app.route.name === 'reports') renderReports();
@@ -625,7 +675,8 @@ function renderView(moveFocus) {
   if (app.route.name === "operations") renderOperations();
   if (app.route.name === 'system') renderSystem();
   if (app.route.name === "connection") {
-    view.append(viewLocalProfile(), el("button", { type:"button", class:"btn", "data-open-team-interest":"", text:"Express interest" }));
+    view.append(viewLocalProfile());
+    if (document.querySelector('meta[name="leaseq-waitlist-endpoint"]')?.content.trim()) view.append(el("button", { type:"button", class:"btn", "data-open-team-interest":"", text:"Express interest" }));
     initLocalProfile();
   }
   if (moveFocus) {
@@ -658,14 +709,17 @@ function viewOverview() {
     el('section', { class: 'panel quick-start', 'aria-labelledby': 'quick-start-title' }, el('div', { class: 'panel-body' },
       el('h2', { id: 'quick-start-title', text: 'Try lease recovery' }),
       el('p', { text: 'Run a sample job, crash its worker, then inspect the replacement lease and rejected stale completion.' }),
-      el('a', { class: 'btn primary', href: workspaceHref('workbench'), text: 'Open isolated PostgreSQL demo' }),
-      el('p', { class: 'hint', text: 'The demo uses a separate database and process-owned worker. Your live queue is untouched.' }))),
+      el('div', { id: 'overview-cta' }))),
     el('nav', { class: 'workspace-next', 'aria-label': 'Next workspace' }, el('a', { href: workspaceHref('reports'), text: 'Review job evidence' }), el('a', { href: workspaceHref('settings'), text: 'Configure an authorized API' }))];
 }
 
 function renderOverviewStatus() {
   const target = $('overview-status'); if (!target) return;
   const demo = app.localDemo;
+  // Offer the isolated demo only when this instance has it; otherwise the simulator.
+  $('overview-cta')?.replaceChildren(...(demo && !app.localDemoError
+    ? [el('a', { class: 'btn primary', href: workspaceHref('workbench'), text: 'Open isolated PostgreSQL demo' }), el('p', { class: 'hint', text: 'The demo uses a separate database and process-owned worker. Your live queue is untouched.' })]
+    : [el('a', { class: 'btn primary', href: SIMULATOR_HASH, text: 'Open browser simulator' })]));
   target.replaceChildren(el('p', { text: demo ? app.localDemoError ? `Isolated demo unavailable: ${app.localDemoError}` : 'Isolated PostgreSQL demo available.' : app.apiAvailability === 'unknown' ? 'Checking this instance…' : 'Isolated PostgreSQL demo unavailable on this instance.' }),
     ...(demo ? [el('dl', { class: 'overview-facts' }, ...[['Sample jobs', demo.jobs.length], ['Active leases', demo.jobs.filter(job => job.state === 'leased').length], ['Database observation', fmtAbs(demo.as_of)]].map(([label, value]) => el('div', {}, el('dt', { text: label }), el('dd', { text: String(value) }))))] : []),
     el('p', { class: 'hint', text: app.token ? 'Authorized API token accepted in this tab.' : 'Live queue data requires an authorized API token in Settings.' }));
@@ -763,6 +817,11 @@ function simulatorControls() {
   const state = el("dl",{class:"simulator-state",id:"simulator-state"});
   const events = el("ol",{id:"simulator-events",class:"simulator-events","aria-labelledby":"simulator-events-label"});
   const error = el("p",{id:"simulator-error",class:"field-error",role:"alert"});
+  const last = el("p",{id:"simulator-last",role:"status","aria-live":"polite"});
+  const jobRows = el("tbody");
+  const jobTable = el("div",{class:"table-wrap",role:"region","aria-labelledby":"simulator-jobs-title",tabindex:"0"},el("table",{id:"simulator-jobs","aria-labelledby":"simulator-jobs-title"},el("thead",{},el("tr",{},...["Job","State","Attempts","Owner","Lease expires","Last error"].map((t)=>el("th",{scope:"col",text:t})))),jobRows));
+  const deadList = el("ul",{id:"simulator-dead","aria-labelledby":"simulator-dead-title",class:"simulator-dead"});
+  const deadEmpty = el("p",{id:"simulator-dead-empty",class:"hint",text:"No dead jobs."});
   const batchSize=el("input",{id:"simulator-batch-size",type:"number",min:"1",max:String(LeaseQSimulator.maxBatch),step:"1",value:"3"});
   const actions = [
     ["enqueue","Enqueue sample job"],["batch","Enqueue batch"],["claim-a","Claim as Worker A"],["heartbeat","Heartbeat current worker"],
@@ -775,18 +834,20 @@ function simulatorControls() {
   const reportPrint=el("section",{id:"simulator-report-print",class:"simulator-report-print","aria-labelledby":"sim-report-title"},el("h2",{id:"sim-report-title",text:"LeaseQ Browser Simulator incident report"}),reportText);
   const reportStatus=el("p",{id:"simulator-report-status",role:"status","aria-live":"polite"});
   const section=el("section",{class:"panel simulator-panel","aria-labelledby":"simulator-title"},
-    el("div",{class:"panel-body"},el("p",{class:"eyebrow",text:"LOCAL SIMULATION — NO POSTGRESQL WORKER"}),
-      el("h2",{id:"simulator-title",text:"Browser Simulator"}),
-      el("p",{class:"hint",text:"This bounded in-memory model uses virtual time. “Simulate worker crash” does not kill an operating-system process or prove server/PostgreSQL behavior. Event history lasts only in this page session."}),
+    el("div",{class:"panel-body"},
+      el("h2",{id:"simulator-title",text:"Run a job"}),
       el("label",{for:"simulator-text",text:"Sample word-count job text"}),text,
       el("p",{id:"simulator-limit",class:"hint",text:`Maximum ${LeaseQSimulator.maxText.toLocaleString()} characters. Word and line totals are computed from the entered text.`}),
       el("div",{class:"form-actions"},el("button",{type:"button",class:"btn primary",id:"simulator-run-recovery",text:"Run complete recovery sequence"}),el("button",{type:"button",class:"btn",id:"simulator-pause",text:model.paused?"Resume simulation":"Pause simulation"}),el("button",{type:"button",class:"btn",id:"simulator-reset",text:"Reset simulation"})),
       el("label",{for:"simulator-batch-size",text:`Batch size (1 to ${LeaseQSimulator.maxBatch})`}),batchSize,
-      el("div",{class:"simulator-actions",role:"group","aria-label":"Individual simulator steps"},...actionButtons),error,status,state,
+      el("div",{class:"simulator-actions",role:"group","aria-label":"Individual simulator steps"},...actionButtons),error,last,status,state,
+      el("h2",{id:"simulator-jobs-title",text:"Jobs"}),jobTable,
+      el("h2",{id:"simulator-dead-title",text:"Dead letter"}),deadList,deadEmpty,
       el("details",{class:"simulator-event-detail"},el("summary",{id:"simulator-events-label"},"Session event history"),events),
       el("details",{class:"simulator-report"},el("summary",{},"Incident report · Browser Simulator"),el("p",{class:"hint",text:"This report contains computed local task output and page-session events; it is not evidence of PostgreSQL durability or production crash safety."}),el("div",{class:"form-actions"},el("button",{type:"button",class:"btn",id:"simulator-download-report",text:"Download Markdown report"}),el("button",{type:"button",class:"btn",id:"simulator-print-report",text:"Print report or save as PDF"})),reportStatus,reportPrint),
-      el("section",{class:"simulator-alert-preview","aria-labelledby":"sim-alert-title"},el("h3",{id:"sim-alert-title",text:"Alert delivery preview"}),el("p",{text:"No webhook or Slack destination is configured. Static Browser Simulator mode cannot deliver alerts; secrets and destination validation belong on a separately operated server."}))))
+      el("details",{class:"simulator-about"},el("summary",{},"About the simulator"),el("p",{class:"hint",text:"An in-memory model with virtual time. “Simulate worker crash” stops a simulated worker only. History lasts for this page session. Alerts are not delivered."}))))
   const sync=()=>{
+    try { sessionStorage.setItem(SIMULATOR_KEY, JSON.stringify(LeaseQSimulator.snapshot(model))); } catch { /* storage full or blocked: the tab keeps it in memory */ }
     const job=model.job; status.textContent=job?`Local simulation state: ${job.state}; attempt ${job.attempts} of ${job.maxAttempts}; virtual clock ${model.now} ms.`:"No simulated job has been enqueued.";
     const totals=LeaseQSimulator.counts(model);
     state.replaceChildren(el("dt",{text:"Queue state"}),el("dd",{text:job?`Job ${job.id}: ${job.state}`:"empty"}),el("dt",{text:"Queued / leased / done / dead"}),el("dd",{text:`${totals.queued} / ${totals.leased} / ${totals.done} / ${totals.dead}`}),el("dt",{text:"Attempts"}),el("dd",{text:job?`${job.attempts} of ${job.maxAttempts}`:"0"}),el("dt",{text:"Current worker"}),el("dd",{text:job?.worker||"none"}),el("dt",{text:"Lease token"}),el("dd",{class:"mono",text:job?.token||"none"}),el("dt",{text:"Lease expires at"}),el("dd",{text:job?.leaseExpiresAt===null||job?.leaseExpiresAt===undefined?"none":`${job.leaseExpiresAt} virtual ms`}),el("dt",{text:"Result"}),el("dd",{text:job?.result?`${job.result.words} words, ${job.result.lines} lines`:"not completed"}),el("dt",{text:"Session events"}),el("dd",{text:`${model.events.length} retained; ${model.eventsDropped>=Number.MAX_SAFE_INTEGER?`at least ${Number.MAX_SAFE_INTEGER}`:model.eventsDropped} earlier entries omitted`}));
@@ -797,16 +858,30 @@ function simulatorControls() {
     section.querySelector("#simulator-download-report").disabled=!model.jobs.length;section.querySelector("#simulator-print-report").disabled=!model.jobs.length;
     section.querySelector("#simulator-pause").textContent=model.paused?"Resume simulation":"Pause simulation";
     section.querySelector("#simulator-pause").setAttribute("aria-pressed",model.paused?"true":"false");
-    for(const button of section.querySelectorAll("[data-sim-action]")) button.disabled=model.paused;
+    const valid=LeaseQSimulator.available(model);
+    for(const button of section.querySelectorAll("[data-sim-action]")) button.disabled=!valid[button.dataset.simAction];
+    last.textContent=model.events.at(-1)||"";
+    const dash=(v)=>v===null||v===undefined||v===""?"—":String(v);
+    jobRows.replaceChildren(...model.jobs.slice(-LeaseQSimulator.maxJobs).reverse().map((job)=>el("tr",{},el("th",{scope:"row",text:String(job.id)}),el("td",{text:job.state}),el("td",{text:`${job.attempts} of ${job.maxAttempts}`}),el("td",{text:dash(job.worker)}),el("td",{text:job.leaseExpiresAt===null||job.leaseExpiresAt===undefined?"—":`${job.leaseExpiresAt} ms`}),el("td",{text:dash(job.lastError)}))));
+    const dead=model.jobs.filter((job)=>job.state==="dead");
+    deadList.replaceChildren(...dead.map((job)=>el("li",{},el("span",{text:`Job ${job.id} · ${job.attempts} of ${job.maxAttempts} attempts · ${dash(job.lastError)}`}),el("button",{type:"button",class:"btn","data-sim-replay":String(job.id),"aria-label":`Replay job ${job.id}`,text:"Replay",disabled:model.paused}))));
+    deadEmpty.hidden=dead.length>0;
     section.querySelector("#simulator-run-recovery").disabled=model.paused;
     error.textContent="";
+  };
+  // A step can disable or remove its own button; move focus to the next usable step instead of the page body.
+  const keepFocus=(button)=>{
+    if(button.isConnected&&!button.disabled)return;
+    const steps=[...section.querySelectorAll("[data-sim-action]")],at=steps.indexOf(button);
+    const next=(button.dataset.simReplay?section.querySelector("[data-sim-replay]:not([disabled])"):null)||steps.slice(at+1).concat(steps).find((b)=>!b.disabled);
+    (next||section.querySelector("#simulator-reset"))?.focus();
   };
   section.addEventListener("click",(event)=>{
     const button=event.target.closest("button");if(!button)return;
     try{
       const action=button.dataset.simAction, job=model.job;
       if(button.id==="simulator-pause"){model.paused=!model.paused;sync();return;}
-      if(button.id==="simulator-reset"){model=app.simulator=LeaseQSimulator.fresh(text.value||DEFAULT_SIM_TEXT);app.simulation=null;document.getElementById("continued-simulation-title")?.closest(".saved-example")?.remove();try{sessionStorage.removeItem("leaseq:guest-simulation:v1");}catch{}sync();return;}
+      if(button.id==="simulator-reset"){model=app.simulator=LeaseQSimulator.fresh(text.value||DEFAULT_SIM_TEXT);app.simulation=null;document.getElementById("continued-simulation-title")?.closest(".saved-example")?.remove();try{sessionStorage.removeItem("leaseq:guest-simulation:v1");sessionStorage.removeItem(SIMULATOR_KEY);}catch{}sync();return;}
       if(button.id==="simulator-download-report"){downloadIncidentReport(simulatorIncidentMarkdown(model));reportStatus.textContent="Markdown report downloaded. It contains the selected local task text and simulation history; it was not sent to the API.";return;}
       if(button.id==="simulator-print-report"){section.querySelector(".simulator-report").open=true;document.body.classList.add("print-incident-report");window.addEventListener("afterprint",()=>{document.body.classList.remove("print-incident-report");section.querySelector(".simulator-report").open=false;},{once:true});window.print();return;}
       if(button.id==="simulator-run-recovery"){Object.assign(model,LeaseQSimulator.runRecovery(text.value));renderSimulatorOutcome();sync();return;}
@@ -821,8 +896,9 @@ function simulatorControls() {
       else if(action==="complete")LeaseQSimulator.complete(model,job?.token,job?.worker);
       else if(action==="fail")LeaseQSimulator.fail(model,job?.token,job?.worker);
       else if(action==="replay")LeaseQSimulator.replay(model,1);
-      sync();
-    }catch(e){error.textContent=e.message||"The simulator could not perform that step.";}
+      else if(button.dataset.simReplay)LeaseQSimulator.replay(model,1,Number(button.dataset.simReplay));
+      sync();keepFocus(button);
+    }catch(e){sync();keepFocus(button);error.textContent=e.message||"The simulator could not perform that step.";}
   });
   sync();
   return section;
@@ -852,34 +928,8 @@ function renderSimulatorOutcome() {
 
 function viewDemo() {
   const activeSimulation = app.simulation || app.guestSimulation;
-  const progressKey = `leaseq:quickstart:v1:${app.profile?.id || "guest"}`;
-  let progress = { demo: true, lifecycle: false, recovery: false, dismissed: false };
-  try { progress = { ...progress, ...JSON.parse(localStorage.getItem(progressKey) || "{}"), demo: true }; localStorage.setItem(progressKey, JSON.stringify(progress)); } catch { /* demo remains usable without storage */ }
-  const save = (field, value) => { progress[field] = value; try { localStorage.setItem(progressKey, JSON.stringify(progress)); } catch { announce("Progress could not be saved in this browser."); } };
-  const check = (field, label) => el("li", {}, el("label", {}, el("input", { type: "checkbox", checked: progress[field], disabled: true }), ` ${label}`));
-  const checklist = el("section", { class: "quickstart", "aria-labelledby": "quickstart-title" },
-    el("div", { id: "quickstart-content", hidden: progress.dismissed },
-    el("h2", { id: "quickstart-title", text: "Optional quick start" }),
-    el("ol", {}, check("demo", "Open the labelled synthetic demo"), check("lifecycle", "Inspect the sample job lifecycle"), check("recovery", "Review safe recovery boundaries")),
-    el("button", { type: "button", class: "btn", id: "quickstart-dismiss", text: "Dismiss checklist" })),
-    el("button", { type: "button", class: "btn", id: "quickstart-restart", text: "Restart checklist", hidden: !progress.dismissed }));
-  const lifecycle = el("details", { id: "sample-lifecycle" }, el("summary", {}, "Inspect sample lifecycle"),
-    el("p", { text: "Sample Job 1042 was created, claimed on attempt 1, lost its lease, and retried. The current sample state is waiting for a worker on attempt 2. This is an illustrative fixture; it is not a live job." }));
-  const recovery = el("details", { id: "safe-recovery" }, el("summary", {}, "Review safe recovery boundaries"),
-    el("p", { text: "This demo cannot cancel or requeue anything. In a connected workspace, review the exact job and server response before acting; a local profile never grants API access." }),
-    el("a", { href: "#/connection", text: "Connect an explicitly owned backend" }));
   const simulationPanel = activeSimulation ? el("section",{class:"panel saved-example","aria-labelledby":"continued-simulation-title"},el("h2",{id:"continued-simulation-title",text:"Continued worker lease simulation"}),el("p",{text:`Outcome: ${activeSimulation.state} on attempt ${activeSimulation.attempts}. This local example did not contact the LeaseQ API.`}),el("p",{class:"hint",text:activeSimulation.eventsDropped===null||activeSimulation.eventsDropped===undefined?"Earlier event retention is unknown for this saved example.":`${activeSimulation.events.length} entries retained; ${activeSimulation.eventsDropped} older event entries omitted.`}),el("ol",{},...activeSimulation.events.map((event)=>el("li",{text:event}))),app.profile&&app.simulation?el("button",{type:"button",class:"btn",id:"save-simulation-to-profile",text:"Save this example to profile"}):null):null;
-  const section = el("section", { class: "landing-sections demo-workspace" }, el("p", { class: "eyebrow", text: "SYNTHETIC DEMO" }), h1("Sample queue"),
-    el("p", { class: "hint", text: "Illustrative data only. This demo does not contact the API or change your queue." }), checklist,
-    simulationPanel, simulatorControls(),
-    el("div", { class: "sample-lanes" }, ...[["Queued","3"],["Running","1"],["Retrying","1"],["Done","8"],["Dead","0"]].map(([n,v]) => el("div", { class: "sample-lane" }, el("span", { text:n }), el("strong", { text:v })))),
-    el("p", { class: "mono", text: "Sample Job 1042 · attempt 2 · waiting for worker" }), lifecycle, recovery,
-    el("a", { href: "#/", text: "Return to LeaseQ" }));
-  const syncProgress = () => { ["demo", "lifecycle", "recovery"].forEach((key, i) => { const input = checklist.querySelectorAll('input[type="checkbox"]')[i]; if (input) input.checked = !!progress[key]; }); };
-  lifecycle.addEventListener("toggle", () => { if (lifecycle.open && !progress.lifecycle) { save("lifecycle", true); syncProgress(); } });
-  recovery.addEventListener("toggle", () => { if (recovery.open && !progress.recovery) { save("recovery", true); syncProgress(); } });
-  checklist.querySelector("#quickstart-restart").addEventListener("click", (event) => { progress = { demo:true, lifecycle:false, recovery:false, dismissed:false }; try { localStorage.setItem(progressKey, JSON.stringify(progress)); } catch {} lifecycle.open = false; recovery.open = false; checklist.querySelector("#quickstart-content").hidden = false; event.currentTarget.hidden = true; syncProgress(); checklist.querySelector("#quickstart-title")?.focus(); });
-  checklist.querySelector("#quickstart-dismiss").addEventListener("click", () => { save("dismissed", true); checklist.querySelector("#quickstart-content").hidden = true; checklist.querySelector("#quickstart-restart").hidden = false; });
+  const section = el("section", { class: "landing-sections demo-workspace" }, h1("Browser Simulator"), simulationPanel, simulatorControls());
   if(app.profile&&app.simulation){const saveButton=section.querySelector("#save-simulation-to-profile");saveButton?.addEventListener("click",()=>{try{const saved=LeaseQProfiles.load(app.profile.id);LeaseQProfiles.save(app.profile.id,{...saved,guestSimulation:app.simulation});app.guestSimulation=app.simulation;saveButton.textContent="Saved on this browser";saveButton.disabled=true;announce("Example saved to this local profile.");}catch{announce("Could not save the example in this browser.");}});}
   return [section];
 }
@@ -888,7 +938,7 @@ function viewLocalProfile() {
   const mode = app.route.params.get("profile");
   const signup = mode === "create";
   const heading = el("h2", { id:"local-profile-title", text:"Local profile" });
-  const settings = app.route.canonical === "settings" ? "/settings" : "#/app/connection";
+  const settings = app.route.canonical === "settings" ? (productLocation() ? "/settings" : "#/settings") : "#/app/connection";
   const links = el("div", { class:"form-actions" },
     el("a", { class:"btn", href:settings + "?profile=open", text:"Open local profile" }),
     el("a", { class:"btn", href:settings + "?profile=create", text:"Create local profile" }));
@@ -912,7 +962,7 @@ function initLocalProfile() {
     form.dataset.ready="1";
     const pw=$("profile-password"), toggle=$("password-toggle"), error=$("profile-error"), submit=$("profile-submit");
     toggle.addEventListener("click",()=>{const show=pw.type==="password";pw.type=show?"text":"password";toggle.textContent=show?"Hide password":"Show password";});
-    form.addEventListener("submit", async (e)=>{e.preventDefault();error.textContent="";submit.disabled=true;submit.textContent="Working…";const generation=app.profileAuthGeneration,key=app.routeKey;try{const op=app.route.params.get("profile")==="create"?LeaseQProfiles.create:LeaseQProfiles.login;const profile=await op($("profile-email").value,pw.value);if(generation!==app.profileAuthGeneration||key!==app.routeKey)return;const savePending=$("save-pending-simulation")?.checked===true;let pending=null;try{const raw=sessionStorage.getItem("leaseq:guest-simulation:v1");if(raw&&new TextEncoder().encode(raw).byteLength<=16000)pending=JSON.parse(raw);}catch{}const previousId=app.profile?.id||null;if(!previousId||previousId!==profile.id){app.simulator=LeaseQSimulator.fresh(DEFAULT_SIM_TEXT);app.simulation=null;if(!savePending)try{sessionStorage.removeItem("leaseq:guest-simulation:v1");}catch{}}activateProfile(profile);if(savePending&&pending){try{const saved=LeaseQProfiles.load(profile.id);LeaseQProfiles.save(profile.id,{...saved,guestSimulation:pending});app.guestSimulation=pending;app.simulation=pending;}catch{showBanner("Your profile is ready, but the guest example could not be saved. It remains in this tab.",false);}}window.location.hash="#/app";}catch(err){if(generation===app.profileAuthGeneration&&key===app.routeKey)error.textContent=err.message||"Could not use local storage. Check browser settings and try again.";}finally{submit.disabled=false;submit.textContent=app.route.params.get("profile")==="create"?"Create profile":"Open profile";}});
+    form.addEventListener("submit", async (e)=>{e.preventDefault();error.textContent="";submit.disabled=true;submit.textContent="Working…";const generation=app.profileAuthGeneration,key=app.routeKey;try{const op=app.route.params.get("profile")==="create"?LeaseQProfiles.create:LeaseQProfiles.login;const profile=await op($("profile-email").value,pw.value);if(generation!==app.profileAuthGeneration||key!==app.routeKey)return;const savePending=$("save-pending-simulation")?.checked===true;let pending=null;try{const raw=sessionStorage.getItem("leaseq:guest-simulation:v1");if(raw&&new TextEncoder().encode(raw).byteLength<=16000)pending=JSON.parse(raw);}catch{}const previousId=app.profile?.id||null;if(!previousId||previousId!==profile.id){app.simulator=LeaseQSimulator.fresh(DEFAULT_SIM_TEXT);app.simulation=null;if(!savePending)try{sessionStorage.removeItem("leaseq:guest-simulation:v1");sessionStorage.removeItem(SIMULATOR_KEY);}catch{}}activateProfile(profile);if(savePending&&pending){try{const saved=LeaseQProfiles.load(profile.id);LeaseQProfiles.save(profile.id,{...saved,guestSimulation:pending});app.guestSimulation=pending;app.simulation=pending;}catch{showBanner("Your profile is ready, but the guest example could not be saved. It remains in this tab.",false);}}window.location.hash="#/app";}catch(err){if(generation===app.profileAuthGeneration&&key===app.routeKey)error.textContent=err.message||"Could not use local storage. Check browser settings and try again.";}finally{submit.disabled=false;submit.textContent=app.route.params.get("profile")==="create"?"Create profile":"Open profile";}});
   }
 }
 function saveProfileNow(){if(!app.profile)return true;try{if(app.profileSaveTimer!==null){clearTimeout(app.profileSaveTimer);app.profileSaveTimer=null;}const id=app.profile.id,old=LeaseQProfiles.load(id);LeaseQProfiles.save(id,{...old,theme:document.documentElement.getAttribute("data-theme")==="dark"?"dark":"light",submitDraft:app.submitDraft,submitText:app.submitText,submitFields:app.submitFields});return true;}catch(e){showBanner("Could not save this browser profile.",false);return false;}}
@@ -920,7 +970,7 @@ window.LeaseQFlushProfile = saveProfileNow;
 function cancelProfileSave(){app.profileSaveGeneration+=1;if(app.profileSaveTimer!==null){clearTimeout(app.profileSaveTimer);app.profileSaveTimer=null;}}
 function clearSyncSession(){const provider=app.syncProvider;app.syncProvider=null;app.syncConfig=null;app.syncRemote=null;app.syncEpoch+=1;if(provider)provider.logout();}
 function activateProfile(profile) { if(app.profile){saveProfileNow();cancelProfileSave();if(app.profile.id!==profile.id){clearSyncSession();app.profile=null;app.token=null;clearSensitive();}}else if(app.demo)clearSensitive();app.profile=profile;app.profileSaveGeneration+=1;app.demo=false;try{const saved=LeaseQProfiles.load(profile.id);const theme=saved.theme||"light";document.documentElement.setAttribute("data-theme",theme);app.submitDraft=saved.submitDraft||app.submitDraft;app.submitText=saved.submitText||"";app.submitFields={...app.submitFields,...(saved.submitFields||{})};app.guestSimulation=saved.guestSimulation||null;if(!saved.theme)LeaseQProfiles.save(profile.id,{...saved,theme});}catch(e){showBanner("Could not load saved browser preferences.",false);}try{localStorage.setItem("leaseq:profile-active",profile.id);}catch(e){} }
-function logoutProfile() { saveProfileNow();cancelProfileSave();clearSyncSession();app.profileAuthGeneration+=1;app.profile=null;app.demo=false;app.token=null;app.simulator=LeaseQSimulator.fresh(DEFAULT_SIM_TEXT);app.simulation=null;try{sessionStorage.removeItem("leaseq:guest-simulation:v1");}catch{}stopPolling();clearSensitive();try{localStorage.removeItem("leaseq:profile-active");}catch(e){}window.location.hash="#/"; }
+function logoutProfile() { saveProfileNow();cancelProfileSave();clearSyncSession();app.profileAuthGeneration+=1;app.profile=null;app.demo=false;app.token=null;app.simulator=LeaseQSimulator.fresh(DEFAULT_SIM_TEXT);app.simulation=null;try{sessionStorage.removeItem("leaseq:guest-simulation:v1");sessionStorage.removeItem(SIMULATOR_KEY);}catch{}stopPolling();clearSensitive();try{localStorage.removeItem("leaseq:profile-active");}catch(e){}window.location.hash="#/"; }
 
 function h1(text) {
   return el("h1", { tabindex: "-1", text });
@@ -934,6 +984,12 @@ function connectionNotice(what) {
       el("p", { text: `${what} This server needs its API token, and this page holds none ` +
                       "(it keeps the token in memory only, so a reload or Forget token removes it)." }),
       el("p", {}, el("a", { href: "#/connection", text: "Go to Settings to enter the token" })));
+  }
+  if (noApi()) {
+    return el("section", { class: "notice", "aria-labelledby": "notice-title", id: "conn-notice" },
+      el("h2", { id: "notice-title", text: "No API on this site" }),
+      el("p", { text: "This public site runs the browser simulator only. To use Live mode, enter your API origin in Settings." }),
+      el("p", {}, el("a", { href: SIMULATOR_HASH, text: "Open the simulator" }), " · ", el("a", { href: "#/settings", text: "Settings" })));
   }
   if (app.conn === "offline") {
     return el("section", { class: "notice", "aria-labelledby": "notice-title", id: "conn-notice" },
@@ -1286,7 +1342,7 @@ function viewJob() {
     el("div", { class: "title-row" }, h1(`Job ${id}`), el("span", { id: "detail-state" }), el("button", { type: "button", class: "btn", id: "share-job", text: "Share job link" })),
     el("p", { id: "share-job-status", role: "status", class: "muted" }),
     connectionNotice(`Job ${id} cannot be shown.`),
-    el("div", { class: "detail-poll" }, el("span", { class: "muted" }, "Job details refresh automatically."),
+    noApi() ? null : el("div", { class: "detail-poll" }, el("span", { class: "muted" }, "Job details refresh automatically."),
       el("button", { type: "button", class: "btn", id: "detail-pause", text: app.paused ? "Resume updates" : "Pause updates" })),
     el("div", { id: "job-body" }),
   ];
@@ -1785,7 +1841,7 @@ function profileBackupPanel() {
     if(!prepared){status.textContent="Decrypt and preview a file before restoring.";return;}
     const generation=app.profileAuthGeneration,id=app.profile.id;
     try{const saved=LeaseQProfiles.commitBackup(id,prepared);cancelProfileSave();prepared=null;if(generation!==app.profileAuthGeneration||app.profile?.id!==id)return;
-      document.documentElement.setAttribute("data-theme",saved.theme||"light");app.submitDraft=saved.submitDraft||"";app.submitText=saved.submitText||"";app.submitFields={kind:"word_count",priority:"0",attempts:"3",due:"",delay:"",...(saved.submitFields||{})};app.guestSimulation=saved.guestSimulation||null;app.simulator=LeaseQSimulator.fresh(saved.guestSimulation?.text||DEFAULT_SIM_TEXT);app.simulation=null;try{sessionStorage.removeItem("leaseq:guest-simulation:v1");}catch{}
+      document.documentElement.setAttribute("data-theme",saved.theme||"light");app.submitDraft=saved.submitDraft||"";app.submitText=saved.submitText||"";app.submitFields={kind:"word_count",priority:"0",attempts:"3",due:"",delay:"",...(saved.submitFields||{})};app.guestSimulation=saved.guestSimulation||null;app.simulator=LeaseQSimulator.fresh(saved.guestSimulation?.text||DEFAULT_SIM_TEXT);app.simulation=null;try{sessionStorage.removeItem("leaseq:guest-simulation:v1");sessionStorage.removeItem(SIMULATOR_KEY);}catch{}
       panel.querySelector("#profile-backup-apply").disabled=true;panel.querySelector("#profile-backup-cancel").disabled=true;file.value="";preview.textContent="";status.textContent="Selected data restored to this local browser profile. Simulator examples are saved evidence and do not execute.";renderThemeButtons();
     }catch(error){status.textContent=error.message||"Restore failed. The existing local profile data was preserved.";}
   });
@@ -1843,12 +1899,14 @@ function table(head, rows, label) { return el("div", { class: "table-wrap", tabi
 
 function viewConnection() {
   const origin = app.apiOrigin || window.location.origin;
+  // The static host is not an API; examples use a placeholder until an origin is entered.
+  const shownOrigin = noApi() ? "https://your-api.example" : origin;
   const statusText = {
     unknown: "Checking…",
     token: "Connected. The server accepted the token in this page's memory.",
     public: "Reading without a token (the server runs with LEASEQ_PUBLIC_READ=1). Submit, requeue and cancel still need the token.",
     "needs-token": "Not connected: this server needs the API token to read jobs.",
-    offline: "The API does not answer. Start it with scripts/up.sh (Docker Compose) or uvicorn leaseq.api:app.",
+    offline: noApi() ? "This site has no API. Enter your API origin below to connect one." : "The API does not answer. Start it with scripts/up.sh (Docker Compose) or uvicorn leaseq.api:app.",
   }[app.conn];
 
   let tokenPart;
@@ -1882,10 +1940,15 @@ function viewConnection() {
     el("button",{type:"submit",class:"btn primary",text:"Use Live API origin"}));
   apiOriginForm.addEventListener("submit", async (event) => {
     event.preventDefault(); const error=$("api-origin-error"), raw=apiOriginInput.value.trim(); let next=null;
+    error.textContent=""; // a previous attempt's error must not stay up while this one connects
     try {
-      if(raw){const parsed=new URL(raw);if(parsed.username||parsed.password||parsed.pathname!=="/"||parsed.search||parsed.hash)throw new Error("Enter an origin only: scheme and host, with no path, query, credentials or fragment.");if(parsed.protocol!=="https:"&&!(parsed.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(parsed.hostname)))throw new Error("Use HTTPS for remote APIs; HTTP is allowed only on loopback.");next=parsed.origin;}
+      if(!raw&&STATIC_API_DISABLED&&!app.apiOrigin)throw new Error("Enter an API origin, for example https://your-api.example.");
+      if(raw){let parsed;try{parsed=new URL(raw);}catch{throw new Error("Enter a full origin, for example https://your-api.example.");}if(parsed.username||parsed.password||parsed.pathname!=="/"||parsed.search||parsed.hash)throw new Error("Enter an origin only: scheme and host, with no path, query, credentials or fragment.");if(parsed.protocol!=="https:"&&!(parsed.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(parsed.hostname)))throw new Error("Use HTTPS for remote APIs; HTTP is allowed only on loopback.");next=parsed.origin;}
       else next=STATIC_API_DISABLED?null:location.origin;
-      if(next!==app.apiOrigin){app.authGen+=1;app.authPending=null;if(app.token){app.token=null;clearSensitive();setConn("unknown");showBanner("The API target changed; the in-memory bearer token was cleared. Enter a token for the new origin.",false);}try{if(next)localStorage.setItem("leaseq:api-origin:v1",next);else localStorage.removeItem("leaseq:api-origin:v1");}catch{throw new Error("Browser storage is unavailable; the API origin was not changed.");}app.apiOrigin=next;app.apiAvailability=next?"unknown":"unavailable";app.modeUserChoice=true;app.mode=next?"live":"simulator";syncModeChrome();if(next)await loadVersion();else{stopPolling();setConn("offline");renderView(false);}}
+      // A new origin resets auth; the same origin keeps its token but is checked again.
+      const changed=next!==app.apiOrigin; let tokenCleared=false;
+      if(changed){app.authGen+=1;app.authPending=null;if(app.token){tokenCleared=true;app.token=null;clearSensitive();}try{if(next)localStorage.setItem("leaseq:api-origin:v1",next);else localStorage.removeItem("leaseq:api-origin:v1");}catch{throw new Error("Browser storage is unavailable; the API origin was not changed.");}app.apiOrigin=next;}
+      if(changed||next){app.apiAvailability=next?"unknown":"unavailable";app.modeUserChoice=true;app.mode=next?"live":"simulator";syncModeChrome();if(next){await recheckApi();if(tokenCleared)showBanner("The API target changed; the in-memory bearer token was cleared. Enter a token for the new origin.",false);if(app.apiOrigin===next)$("api-origin-input")?.focus();}else{stopPolling();hideBanner();setConn("offline");renderView(false);}}
       error.textContent="";
     }catch(e){error.textContent=e.message||"The Live API origin is invalid.";}
   });
@@ -1928,7 +1991,7 @@ function viewConnection() {
     el("section", { class: "panel", "aria-labelledby": "st-title" },
       el("div", { class: "panel-body" }, el("h2", { id: "st-title", text: "Status" }),
         el("dl", { class: "fields" },
-          el("dt", { text: "API address" }), el("dd", {}, el("code", { text: origin })),
+          el("dt", { text: "API address" }), el("dd", {}, el("code", { text: noApi() ? "None on this site" : origin })),
           el("dt", { text: "Server version" }), el("dd", { id: "conn-version", text: app.version || "unknown" }),
           el("dt", { text: "Connection" }), el("dd", { id: "conn-detail", text: statusText }))))),
     el("details", { class: "panel guide" },
@@ -1936,15 +1999,15 @@ function viewConnection() {
       el("div", { class: "panel-body" },
         el("p", {}, "Every call except ", el("code", { text: "/healthz" }), " needs ",
            el("code", { text: "Authorization: Bearer <token>" }), ". Full reference: ",
-           el("a", { href: "/docs", text: "interactive API docs" }), " (needs JavaScript) or the ",
-           el("a", { href: "/openapi.json", text: "OpenAPI description (JSON)" }), "."),
+           ...(STATIC_API_DISABLED ? [el("a", { href: "https://github.com/anirudh763/leaseq/blob/main/handbook/REFERENCE.md", text: "API reference" })] :
+             [el("a", { href: "/docs", text: "interactive API docs" }), " (needs JavaScript) or the ", el("a", { href: "/openapi.json", text: "OpenAPI description (JSON)" })]), "."),
         el("h3", { text: "Submit a job and read it back" }),
         el("pre", { class: "cmd", tabindex: "0", "aria-label": "Example commands" },
           el("code", { text: `export LEASEQ_API_TOKEN=...   # from .env\n` +
-            `curl -s -X POST ${origin}/jobs \\\n  -H "Authorization: Bearer $LEASEQ_API_TOKEN" \\\n` +
+            `curl -s -X POST ${shownOrigin}/jobs \\\n  -H "Authorization: Bearer $LEASEQ_API_TOKEN" \\\n` +
             `  -H "Idempotency-Key: my-first-job" -H "Content-Type: application/json" \\\n` +
             `  -d '{"kind": "word_count", "payload": {"text": "to be or not to be"}}'\n\n` +
-            `curl -s ${origin}/jobs/1 -H "Authorization: Bearer $LEASEQ_API_TOKEN"` })),
+            `curl -s ${shownOrigin}/jobs/1 -H "Authorization: Bearer $LEASEQ_API_TOKEN"` })),
         el("h3", { text: "Endpoints" }),
         table(["Method", "Path", "What it does", "Token"], ep, "Endpoints, scrolls sideways"),
         el("h3", { text: "Error answers" }),
@@ -1998,7 +2061,7 @@ async function submitToken(e) {
 function viewNotFound() {
   return [h1("Not found"),
           el("p", { class: "lede", text: "There is no screen at this address." }),
-          el("p", {}, el("a", { href: "#/jobs", text: "Go to Jobs" }))];
+          el("p", {}, noApi() ? el("a", { href: "#/", text: "Go to Home" }) : el("a", { href: "#/jobs", text: "Go to Jobs" }))];
 }
 
 function viewInvalidId() {
@@ -2368,6 +2431,17 @@ function initMenu() {
 
 /* ---------- start ---------- */
 
+// Re-run the health check for the current origin and redraw everything that depends on it.
+async function recheckApi() {
+  hideBanner(); setConn("unknown"); app.apiAvailability = "unknown"; app.system = null;
+  app.recheckInFlight = true;
+  try {
+    await loadVersion();
+    renderView(false);
+    await refreshSystem();
+  } finally { app.recheckInFlight = false; }
+}
+
 async function loadVersion() {
   if (!app.apiOrigin) {
     app.apiAvailability = "unavailable"; if (!app.modeUserChoice) app.mode = "simulator";
@@ -2383,6 +2457,8 @@ async function loadVersion() {
       app.apiAvailability = "available";
       if (response.body.version) { app.version = String(response.body.version); $("version").textContent = `leaseq ${app.version}`; if ($("conn-version")) $("conn-version").textContent = app.version; }
       syncModeChrome();
+      // Settings polls only with a token; probe once so its status settles instead of "Checking".
+      if (app.mode === "live" && app.route.canonical === "settings" && !app.token && app.conn === "unknown") await probe();
       if (app.mode === "live" && app.route.name !== "landing") pollNow();
       return;
     }
@@ -2445,7 +2521,13 @@ document.addEventListener("DOMContentLoaded", init);
 /* Read-only service observations; separate from queue outcomes and the simulator. */
 function viewSystem() {
   const refresh = el('button', { type: 'button', class: 'btn', text: 'Refresh health' });
-  refresh.addEventListener('click', refreshSystem);
+  refresh.addEventListener('click', async () => {
+    if (!(app.apiOrigin && app.mode === 'live')) return refreshSystem();
+    // recheckApi re-renders Settings, which replaces this button; keep keyboard focus on its replacement.
+    await recheckApi();
+    // Only if focus was lost to the re-render; never pull it back from where the user moved it.
+    if (!document.activeElement || document.activeElement === document.body) [...document.querySelectorAll('#view button')].find((b) => b.textContent.trim() === 'Refresh health')?.focus();
+  });
   return [h1('Health and Metrics'),
     el('section', { class: 'panel', 'aria-labelledby': 'health-title' },
       el('div', { class: 'panel-head' }, el('h2', { id: 'health-title', text: 'Service checks' }), refresh),

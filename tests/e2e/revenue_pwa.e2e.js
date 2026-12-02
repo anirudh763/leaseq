@@ -164,7 +164,8 @@ async function checkLanding(page, width, theme) {
   await page.waitForURL(url => {
     const [route, query] = url.hash.split('?');
     const params = new URLSearchParams(query);
-    return route === '#/app' && params.get('mode') === 'simulator' && params.get('run') === '1';
+    // The hero link runs the sequence once, then drops run=1 so a reload keeps the simulation.
+    return route === '#/app' && params.get('mode') === 'simulator' && !params.has('run');
   });
   await page.getByRole('heading', { name: 'Browser Simulator', exact: true }).waitFor();
   await page.locator('#simulator-status').getByText(/done; attempt 2 of 3/).waitFor();
@@ -263,19 +264,12 @@ async function checkLanding(page, width, theme) {
     }
     report.legacyAuthLinks = 2;
 
-    // Deliberate no-endpoint behavior: no registration request, local draft only.
+    // Deliberate no-endpoint behavior: with no endpoint there is nothing to
+    // express interest to, so the control is not offered and nothing is sent.
     await page.goto(base + '#/app/connection', {waitUntil:'networkidle'});
-    await page.getByRole('button',{name:'Express interest'}).click();
-    await page.locator('#interest-email').fill('operator@example.test');
-    await page.locator('#interest-size').selectOption({label:'2–5'});
-    await page.locator('#interest-use').fill('Evaluate worker queue recovery');
-    await page.locator('#interest-submit').click();
-    await page.getByText(/No endpoint is configured/).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Express interest'}).count(),0);
     assert.equal(receiverBodies.length,0);
-    await page.locator('#interest-save-draft').click();
-    await page.getByText(/Draft saved on this browser only/).waitFor();
-    await page.locator('#team-interest-dialog').getByRole('button',{name:'Close'}).click();
-    report.interest.unconfigured='no network; explicitly saved local draft; no enrollment claim';
+    report.interest.unconfigured='control hidden without an endpoint; no network';
 
     // Owned local receiver: only a positive JSON receipt is reported as received.
     const interestContext=await browser.newContext();const interestPage=await interestContext.newPage();
@@ -286,6 +280,9 @@ async function checkLanding(page, width, theme) {
     await interestPage.locator('#interest-email').fill('receiver@example.test');
     await interestPage.locator('#interest-size').selectOption({label:'2–5'});
     await interestPage.locator('#interest-use').fill('Verify explicit local receipt');
+    await interestPage.locator('#interest-save-draft').click();
+    await interestPage.getByText(/Draft saved on this browser only/).waitFor();
+    assert.equal(receiverBodies.length,0);
     await interestPage.locator('#interest-submit').click();
     await interestPage.getByText(/configured endpoint confirmed receipt/).waitFor({timeout:10000}).catch(async()=>{throw new Error(JSON.stringify({destination:await interestPage.locator('#interest-destination').textContent(),status:await interestPage.locator('#interest-status').textContent(),receiverBodies}));});
     assert.equal(receiverBodies.length,1);
@@ -301,6 +298,9 @@ async function checkLanding(page, width, theme) {
     assert.equal(readiness.ready,true,JSON.stringify(readiness));
     await context.setOffline(true);
     await page.goto(base + '#/app?mode=simulator', { waitUntil: 'domcontentloaded' });
+    // Start this offline check from the default text: reload now keeps the
+    // tab's simulation (AUDIT S6), and earlier steps changed its text.
+    await page.evaluate(()=>sessionStorage.removeItem('leaseq:simulator:v1'));
     await page.reload({waitUntil:'domcontentloaded'});
     await page.getByRole('heading',{name:'Browser Simulator'}).waitFor();
     await page.getByRole('button',{name:'Run complete recovery sequence'}).click();
