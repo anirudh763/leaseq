@@ -306,6 +306,33 @@ async function check(name, fn) {
       });
     }
 
+    await check('an origin that was unhealthy at reload recovers by Refresh health, without another reload', async () => {
+      const c = await fresh({}, true);
+      const api = 'http://127.0.0.1:4608';
+      let healthy = false;
+      await c.context.route(api + '/**', (route) => {
+        const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS', 'Content-Type': 'application/json' };
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        const health = ['/healthz', '/livez', '/readyz'].includes(new URL(route.request().url()).pathname);
+        if (!healthy) return route.fulfill({ status: 503, headers: cors, body: '{"detail":"fixture unavailable"}' });
+        return route.fulfill({ status: health ? 200 : 401, headers: cors, body: health ? '{"ok":true,"status":"ok","version":"stub"}' : '{"detail":"authentication required"}' });
+      });
+      await open(c.page, '#/settings');
+      await c.page.locator('#api-origin-input').fill(api);
+      await c.page.getByRole('button', { name: 'Use Live API origin' }).click();
+      await c.page.waitForFunction(() => document.querySelector('#conn-status').textContent.includes('API unreachable'), null, { timeout: 10000 });
+      await c.page.reload({ waitUntil: 'networkidle' });
+      await c.page.waitForFunction(() => !/Checking/.test(document.querySelector('#conn-status').textContent), null, { timeout: 10000 });
+      healthy = true;
+      await c.page.getByRole('button', { name: 'Refresh health' }).focus();
+      await c.page.keyboard.press('Enter');
+      await c.page.waitForFunction(() => !/API unreachable|Checking|Simulator/.test(document.querySelector('#conn-status').textContent), null, { timeout: 10000 });
+      await c.page.locator('#system-health').getByText(/HTTP 200/).first().waitFor({ timeout: 10000 });
+      assert.equal((await c.page.locator('#conn-status').innerText()).trim(), 'Not connected');
+      assert.equal(await c.page.evaluate(() => document.activeElement?.textContent?.trim()), 'Refresh health', 'keyboard focus stays on Refresh health after the recheck');
+      await c.context.close();
+    });
+
     await check('a 401 during a slow Refresh health still clears a Submit draft being typed', async () => {
       const c = await fresh({}, true);
       const api = 'http://127.0.0.1:4607';
