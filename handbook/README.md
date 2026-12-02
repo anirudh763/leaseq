@@ -17,3 +17,4 @@
 - [Fault injection and test tables](REFERENCE.md#results) and [local claim benchmark](../docs/bench/README.md)
 - [Docker recovery and release gates](verification/gates-bench-brief.md), [release checks](verification/release-2026-11-15.md), and [simulator selection](verification/simulator-selection-2026-11-16.md)
 - [Canonical workspace verification](verification/canonical-persistence-20261116.md)
+- [Live product audit and fix plan](AUDIT.md)
