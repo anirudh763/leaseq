@@ -130,7 +130,7 @@ flowchart LR
 ### AD-9: The simulator never calls the API [ADOPTED]
 - **Binds:** `leaseq/dashboard/assets/simulator.js` and every view that renders simulator state.
 - **Prevents:** synthetic results being mistaken for queue evidence, and simulator traffic reaching a live API.
-- **Rule:** The simulator is an in-memory model with virtual time and no network calls (`leaseq/dashboard/assets/simulator.js:2`). Its screens carry one synthetic label, the "Browser Simulator" heading (`leaseq/dashboard/assets/app.js:914`). Simulator output is never sent to the API.
+- **Rule:** The simulator is an in-memory model with virtual time and no network calls (`leaseq/dashboard/assets/simulator.js:2`). Its screens carry one synthetic label, the "Browser Simulator" heading (`leaseq/dashboard/assets/app.js:917`). Simulator output is never sent to the API.
 
 ### AD-10: The API bearer token lives in page memory only [ADOPTED]
 - **Binds:** dashboard auth code and any future UI.
