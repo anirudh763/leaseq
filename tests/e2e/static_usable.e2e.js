@@ -249,7 +249,9 @@ async function check(name, fn) {
       assert.match(await submit('ftp://example.test'), /HTTPS/);
       assert.match(await submit('http://example.test'), /HTTPS/);
       assert.equal(await c.page.evaluate(() => localStorage.getItem('leaseq:api-origin:v1')), null, 'invalid origins are not stored');
-      assert.equal(await submit(base.slice(0, -1)), '');
+      await submit(base.slice(0, -1));
+      await c.page.waitForFunction(() => document.querySelector('#api-origin-error').textContent === '' && localStorage.getItem('leaseq:api-origin:v1'), null, { timeout: 10000 });
+      assert.equal(await c.page.locator('#api-origin-error').innerText(), '', 'a valid origin leaves no error');
       await open(c.page, '#/app?mode=live');
       await c.page.waitForFunction(() => /Live API/.test(document.querySelector('#mode-label')?.textContent || ''), null, { timeout: 10000 });
       assert.notEqual((await c.page.locator('#conn-status').innerText()).trim(), 'No API');

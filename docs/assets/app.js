@@ -1922,6 +1922,7 @@ function viewConnection() {
     el("button",{type:"submit",class:"btn primary",text:"Use Live API origin"}));
   apiOriginForm.addEventListener("submit", async (event) => {
     event.preventDefault(); const error=$("api-origin-error"), raw=apiOriginInput.value.trim(); let next=null;
+    error.textContent=""; // a previous attempt's error must not stay up while this one connects
     try {
       if(!raw&&STATIC_API_DISABLED&&!app.apiOrigin)throw new Error("Enter an API origin, for example https://your-api.example.");
       if(raw){let parsed;try{parsed=new URL(raw);}catch{throw new Error("Enter a full origin, for example https://your-api.example.");}if(parsed.username||parsed.password||parsed.pathname!=="/"||parsed.search||parsed.hash)throw new Error("Enter an origin only: scheme and host, with no path, query, credentials or fragment.");if(parsed.protocol!=="https:"&&!(parsed.protocol==="http:"&&["localhost","127.0.0.1","[::1]"].includes(parsed.hostname)))throw new Error("Use HTTPS for remote APIs; HTTP is allowed only on loopback.");next=parsed.origin;}
