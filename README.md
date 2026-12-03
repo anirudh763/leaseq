@@ -48,6 +48,6 @@ See the [handbook](handbook/README.md) for the API, operator routes, and test pr
 
 ## How this was built
 
-LeaseQ was built with AI assistance from Claude. The benchmark and recovery records include the commands used to gather the evidence.
+The benchmark and recovery records include the commands used to gather the evidence.
 
 The code is available under the [MIT License](LICENSE).
