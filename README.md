@@ -44,7 +44,7 @@ Workers claim ready rows in PostgreSQL with `FOR UPDATE SKIP LOCKED`. Every clai
 
 ## More
 
-See the [handbook](handbook/README.md) for the API, operator routes, test procedures, and interview brief. For a self-managed backend, use the existing [hosting guide](docs/hosting.md), which covers deployment boundaries and recovery.
+See the [handbook](handbook/README.md) for the API, operator routes, and test procedures. For a self-managed backend, use the existing [hosting guide](docs/hosting.md), which covers deployment boundaries and recovery.
 
 ## How this was built
 

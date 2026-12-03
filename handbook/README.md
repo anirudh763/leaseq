@@ -2,7 +2,7 @@
 
 ## Try and operate LeaseQ
 
-- [Recovery walkthrough](DEMO_WALKTHROUGH.md) and [interview brief](INTERVIEW_BRIEF.md)
+- [Recovery walkthrough](DEMO_WALKTHROUGH.md)
 - [API reference](REFERENCE.md#api), [operator routes](REFERENCE.md#direct-operator-routes) and [operator contract](OPERATOR_CONTRACT.md)
 - [Operator runbook](RUNBOOK.md), [environment settings](ENVIRONMENT.md) and [backup and restore](backup-restore.md)
 - [Backend hosting](../docs/hosting.md) and [cost assumptions](FINOPS_AND_PRICING.md)
